@@ -140,6 +140,30 @@ The plan of the first release ([TODO.md](TODO.md#first-release)). When one lands
 
 None at the moment: the release workflow landed on 2026-11-17 (1.1).
 
+### 1.3. Patches shared with openwrt-ax3200
+
+The two builds carry copies of each other's patches. What matters for a shared patch is who submitted it upstream: that build follows its upstream state, and the other one takes the state from there. This build records its submissions in `upstream-tracking.md` outside the repository and in the table of [AGENTS.md](AGENTS.md#upstream-contributions); openwrt-ax3200 reads them there, so note in detail how upstream took a patch, above all when it took it in another form. A patch neither build submitted (a fix of others, a commit of a newer kernel or of OpenWrt main) is checked by each build on its own.
+
+Check this table on every update, minor or major. When a patch moves upstream (merged, or reworked in review), replace the copy with the upstream version:
+* take the newer package, feed or kernel revision that has it, or cherry-pick the upstream commit;
+* drop the own patch;
+* adapt what depends on it: defaults in `77_wireless` and `99-a5v4-defaults`, the bench, README.
+
+The upstream version can behave differently, so compare the behaviour, not only whether it applies. Example: openwrt/luci#9295 went in as *Exclude DFS channels*, the inverse of the checkbox this build carries. Cherry-picks of `openwrt-25.12` are not listed: they leave with the next minor release (2.2).
+
+| Patch here | Submitted upstream by | Upstream (2026-11-26) | When replacing |
+|---|---|---|---|
+| DFS checkbox of `feeds-patches/luci/0001-*.patch` | this build: [openwrt/luci#9295](https://github.com/openwrt/luci/pull/9295) | In LuCI master since 2026-11-23 (`8cbf099781`) and in `openwrt-25.12` since 2026-11-26 (`0ffd555907`), as a plain *Exclude DFS channels* flag | Take the upstream field and drop ours, whose meaning is the inverse (*Include DFS channels*); keep the checkbox of channels 12–13 |
+| `feeds-patches/packages/0001-*.patch` (https-dns-proxy) | this build: openwrt/packages#31416, closed in favour of the same fix by others in [mossdef-org/https-dns-proxy#13](https://github.com/mossdef-org/https-dns-proxy/pull/13) | Waiting in the package's own repository | Drop it with the package version that has the fix |
+| mt76 `0334` | this build: [openwrt/mt76#1191](https://github.com/openwrt/mt76/pull/1191) | Open | Drop it once the mt76 of the build has it (2.2) |
+| `feeds-patches/packages/0003-*.patch` (xl2tpd not started at boot), hostapd `471`, `472` | not submitted (`471` has nothing to apply to in main, which dropped `470`) | — | On a new series check `470` first (3.6) |
+| `feeds-patches/packages/0002-*.patch` (xl2tpd as C17) | neither build: fixed by others as xl2tpd 1.3.20 ([openwrt/packages#31377](https://github.com/openwrt/packages/pull/31377)) | In packages master since 2026-11-21; not in `openwrt-25.12`, whose default GCC 14 does not need it | Drop it once the packages feed of the build has 1.3.19 or newer; check L2TP on the QEMU bench |
+| `target/linux/ramips/patches-6.12/978-*.patch` (`pskb_expand_head()` without `BUG()`) | neither build: net-next `c7d8bc3dd511` | Not marked for stable, so not in 6.12 | Drop it on a kernel that has the commit (`make target/linux/refresh` reports it as already applied) |
+| GCC 15.3.0 (`d8458334a7`, `59c07e6053`, `97424f9c86` of OpenWrt main) | neither build: OpenWrt main | Not in `openwrt-25.12` | Drop the three commits on a series whose default GCC is 15.3.0 or newer, with the GCC options of the seed (3.6, item 2) |
+| Default Wi-Fi settings at build time (`PACKAGE_MAC80211_*` in `package/kernel/mac80211/Makefile`, `77_wireless`, `PKG_CONFIG_DEPENDS` of base-files; openwrt-ax3200 `5b3ea79096`, `75f48c71a9`) | not submitted: a feature of the tree openwrt-ax3200 is based on | — | Port it again on a new series; if OpenWrt gains build-time Wi-Fi defaults, move the seed to them |
+
+None of the patches openwrt-ax3200 submitted upstream (PPPoE, uclient, DDNS, bridger, the PPE accounting) is in this build.
+
 ---
 
 ## 2. Minor Release (e.g. 25.12.6 → 25.12.7)
@@ -191,6 +215,8 @@ The release commit pins new feed revisions in `feeds.conf.default`:
 ```
 
 A new feed revision can change travelmate, https-dns-proxy or the LuCI apps; check their dependencies (e.g. travelmate's `curl` and `ca-bundle`) against [RESEARCH.md section 10](RESEARCH.md#10-what-the-image-leaves-out).
+
+Then go through the patches shared with openwrt-ax3200 ([1.3](#13-patches-shared-with-openwrt-ax3200)) and the feed patches of the build (`feeds-patches/`): a new feed revision may carry one of them in its upstream form.
 
 ### 2.4. Re-validate the seed configuration
 
@@ -334,6 +360,7 @@ A new series can change any of the underlying facts. Check each item before buil
     * the WAN is still configured as a switch VLAN (`eth0.<N>` matching a `switch_vlan`'s `vid` or `vlan` with untagged WAN port(s) and tagged CPU port);
     * `ifup` still restarts the DHCP client (`udhcpc`), `odhcp6c` and `pppd` on the WAN interfaces, and netifd's host dependency still tears down and brings back L2TP over a DHCP WAN when `wan` restarts (checked in the QEMU bench).
 20. **watchcat:** `watchcat.init` still starts nothing without a `watchcat` section, and `luci-app-watchcat` still adds one (`addremove`); the files of `files/` still override a package's `/etc/config` file in the image.
+21. **Patches shared with openwrt-ax3200** ([1.3](#13-patches-shared-with-openwrt-ax3200)): replace each one the new series carries in its upstream form, and compare the behaviour.
 
 ### 3.7. Build, flash, verify and publish
 

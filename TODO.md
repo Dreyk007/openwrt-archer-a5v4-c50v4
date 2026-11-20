@@ -376,14 +376,35 @@ the table in AGENTS.md gets the link.
   bridges the WAN port to the LAN until userspace applies the VLANs, so a LAN client can get a
   lease from the ISP after a reboot ([RESEARCH.md section 1](RESEARCH.md#1-hardware-flash-layout-and-installation)).
   **Ready:** checked on the router on 2026-11-03 (the WAN port comes up only after preinit, no ISP
-  lease on the LAN). Before submitting: compare `esw_rt3050.c` of main, and say in the PR which
-  boards the change touches (those with `mediatek,portmap`).
+  lease on the LAN). **Comment first:** openwrt/openwrt#25123 (open since 2026-09-10, Cudy TR1200
+  v1) reports the same leak, and a reviewer proposed another fix there: the LAN and WAN VLANs set
+  from `mediatek,portmap` at probe (kroks-free/openwrt `875b64b3ff`), which the PR author tested;
+  on 2026-09-28 the author asked who submits it, with no answer since. Describe the C50 v4 case and
+  this fix there as an alternative before a pull request of our own. Before a PR: compare
+  `esw_rt3050.c` of main, and say which boards the change touches (those with `mediatek,portmap`).
 - **https-dns-proxy: keep the backup of an empty dnsmasq server list** → openwrt/packages
   (`net/https-dns-proxy`, maintainer Stan Grishin). After stopping or disabling DoH, the proxy
   addresses stayed among the servers of dnsmasq
-  ([RESEARCH.md section 14](RESEARCH.md#14-encrypted-dns-doh)). **Ready:** the package test fails
-  without the fix and passes with it, and the QEMU bench and the router confirm it (2026-11-03).
-  Before submitting: rebase onto master and set `PKG_RELEASE` one above master's.
+  ([RESEARCH.md section 14](RESEARCH.md#14-encrypted-dns-doh)). Submitted on 2026-11-23 as
+  [openwrt/packages#31416](https://github.com/openwrt/packages/pull/31416) and **closed on
+  2026-11-26** in favour of [mossdef-org/https-dns-proxy#13](https://github.com/mossdef-org/https-dns-proxy/pull/13),
+  the same fix with a test in the package's own upstream repository (opened on 2026-11-20; the
+  maintainer pointed to it). Our test report is there.
+- **luci-mod-network: a DFS checkbox for automatic channel selection** → openwrt/luci. Only the
+  `acs_exclude_dfs` part of `feeds-patches/luci/0001-*.patch`, without translations (LuCI takes
+  them through Weblate); the checkbox of channels 12–13 stays in the build. openwrt/luci#5242
+  (2021–2023) added the same option and was closed because the field could not be shown only for
+  5 GHz with `auto`; `depends` on `_freq` (`/,5g,auto$/`) does that, checked in a browser on the
+  router on 2026-11-20 ([RESEARCH.md section 19](RESEARCH.md#19-automatic-channel-selection)).
+  **Submitted** on 2026-11-23 as [openwrt/luci#9295](https://github.com/openwrt/luci/pull/9295):
+  a plain "Exclude DFS channels" flag (`acs_exclude_dfs '1'` when ticked), unlike the inverted
+  checkbox of the build, checked in a browser on the router with LuCI of 25.12. **Merged** into
+  master on 2026-11-23 (`8cbf099781`) and cherry-picked to `openwrt-25.12` on 2026-11-26
+  (`0ffd555907`).
+- **xl2tpd: update to 1.3.20**: done by others in
+  [openwrt/packages#31377](https://github.com/openwrt/packages/pull/31377) (master, merged on
+  2026-11-21). 1.3.18 does not build with GCC 15, and xl2tpd fixed that in 1.3.19. `openwrt-25.12`
+  keeps 1.3.18, since its default compiler is GCC 14; nothing to submit.
 - **mt7603: let the dynamic sensitivity start from 0** → openwrt/mt76. Since `f7e9be8` the
   adaptive sensitivity of the 2.4 GHz radio never starts
   ([RESEARCH.md section 6](RESEARCH.md#6-wi-fi-driver-fixes-from-mt76-master)). **Not ready:** it
@@ -396,28 +417,66 @@ the table in AGENTS.md gets the link.
   counters, beacon-hang MAC reset, ED/CCA monitor when turned on in debugfs, and stale TX
   status sweep) stops on the first channel set right after `mt76x2_start()` and never runs while
   the AP is up (`wdt_work` TX hang check is separate). Upstream draft covers `mt76x2/pci_main.c`,
-  `mt76x2/usb_main.c` and `mt76x0/main.c`; test on the router first.
+  `mt76x2/usb_main.c` and `mt76x0/main.c`. Checked on the router (`acs-dev`, `acs-A`); submit
+  after some days on the release. Still needed in mt76 master on 2026-11-20, which got fixes of
+  the same kind on 2026-11-19 (`835858e42c` "keep mac_work running when a chanctx switch fails",
+  `b6d31fda8f` for a failed ROC request).
 - **mt76: reset operating channel survey on software scan (`0334`)** → openwrt/mt76
   ([RESEARCH.md section 19](RESEARCH.md#19-automatic-channel-selection)): `__mt76_set_channel()`
   clears `chan_state` only for non-operating channels, leaving `phy->main_chandef.chan` with hours
   of accumulated traffic during `mt76_sw_scan()`. Flushing via `mt76_update_survey()` under
   `dev->mutex` and zeroing `main_chandef.chan`'s `chan_state` under `dev->cc_lock` keeps ACS fair
-  on AP restarts; check lock behavior across `mt7615`/`mt7915` and test on the router first.
-- **hostapd: one log line for missing ACS survey fields (`471`)** → openwrt/openwrt
-  ([RESEARCH.md section 19](RESEARCH.md#19-automatic-channel-selection)): update OpenWrt's
-  `470-survey_data_fallback.patch` so missing noise floor / channel time / busy time logs once
-  per missing field per ACS run as `MSG_INFO` (up to three lines over all scans) instead of
-  emitting per-survey `MSG_INFO` lines (152 on 2.4 GHz / 183 on 5 GHz measured without the fix).
-  (`472-acs_scan_duration.patch` keeps `duration_advisory` local for drivers without
-  `SET_SCAN_DWELL` and stays out of upstream.)
+  on AP restarts. **Submitted** on 2026-11-23 as
+  [openwrt/mt76#1191](https://github.com/openwrt/mt76/pull/1191). The locks were checked for every
+  driver that uses `mt76_sw_scan()` (mt7603, mt7615, mt7915, mt76x0 and mt76x2, PCIe and USB):
+  the order is the one of `mt76_get_survey()`. `mac80211.c` of master with the change builds
+  cleanly against the mac80211 of 25.12.
+- **hostapd `471` and `472`: not for upstream.** OpenWrt main dropped
+  `470-survey_data_fallback.patch` in `4fccf6885a` (2026-10-20): hostap `6d06b4b0781f` ("ACS:
+  BSS-based interference computation") falls back to the count of networks when the survey data
+  is insufficient, which `470` prevented. `471` changes `470`, so main has nothing to apply it to.
+  `472` keeps `duration_advisory` local for drivers without `SET_SCAN_DWELL`.
 - **mt76x02: optimize 5 GHz TX cleanup and status polling (`0328`–`0331`)** → openwrt/mt76
   ([RESEARCH.md section 12](RESEARCH.md#12-tests-on-the-router)): submit **`0328`** (`mt76x02`:
   skip `mt76_queue_tx_cleanup()` in `mt76x02_clean_tx_queue()` for idle TX queues) first as the
   simplest, highest-yield change (~95 % of T2 savings: ~5.1 % CPU bus wait in download, ~40,000
-  PCIe reads/s), then `0329`–`0331` with the site measurements. Upstream will expect either a
-  module-prefixed variable (`module_param_named(tx_opt, mt76x02_tx_opt, uint, 0644)`) instead of
-  the plain global symbol `tx_opt` or no module parameter at all, and noting that only `mt76x2e`
-  was tested — not `mt76x0` or USB `mt76x02u` — with one 5 GHz client.
+  PCIe reads/s), then `0329`–`0331` with the site measurements. **`0328` submitted** on
+  2026-11-26 as [openwrt/mt76#1193](https://github.com/openwrt/mt76/pull/1193), without a module
+  parameter (an idle queue is always skipped), noting that only `mt76x2e` was tested with one
+  5 GHz client. **`0329`–`0331` submitted** on 2026-11-26 as
+  [openwrt/mt76#1194](https://github.com/openwrt/mt76/pull/1194), also without `tx_opt`
+  (`0329` behind a new driver flag, `MT_DRV_TX_NO_REREAD`, set for mt76x0e and mt76x2e).
+- **Test reports on open pull requests of openwrt/mt76** that the build carries: posted on
+  2026-11-23 in [#1136](https://github.com/openwrt/mt76/pull/1136#issuecomment-7093102301) (RSSI
+  from RCPI, `0325`: steady readings of two clients on the MT7628) and
+  [#1166](https://github.com/openwrt/mt76/pull/1166#issuecomment-7093120326) (`0323`: the same hang
+  seen here on 2026-11-03, no regression since 2026-11-06). None in #1138: the build never ran it.
+- **Test openwrt/mt76#1138 on the router** (a candidate). Its three fixes come from a board whose
+  radios sit on a PCIe host without MSI, INTx only, as the MT7612E on the MT7628 does:
+  - ack all pending interrupt sources in `mt76x02_irq_handler()`, not only the masked ones;
+  - do not enable the TX delay interrupt of mt76x2, the opposite of `0326`;
+  - mt7603: queue the real EEPROM upload before `mt7603_dma_sched_init()`. A zeroed
+    EFUSE_BUFFER_MODE message there latched blank power defaults and cost about 31 dB of 2.4 GHz
+    TX power on that board. Whether this relates to the poor 2.4 GHz range of some v4 units
+    (wiki) is unknown.
+
+  It needs an image without `0326` and with #1138, flashed with the owner's OK, and an A/B of the
+  2.4 GHz TX power and of the clients' RSSI. A result would make a test report for #1138 worth
+  posting.
+- **ramips: ethernet: ralink: delay interrupt, set by `ethtool -C`** → openwrt/openwrt
+  (`8a91c22f68`, [RESEARCH.md section 12](RESEARCH.md#12-tests-on-the-router)): over the cable
+  0.67 → 0.54 CPU per Mbit/s downloading and a third of the interrupts, ping at idle 0.2 ms
+  longer. **Not ready:** rebase onto `mtk_eth_soc.c` of main (DSA for the mt7620 switch,
+  `napi_complete_done()` checked since `6a8098fbee`), decide whether upstream's default stays off
+  (only `ethtool -C` turns it on), and test an image of main on the router.
+- **igmpproxy: the `altnet` of the shipped configuration** → openwrt/packages. Its
+  `list altnet 192.168.1.0/24` ties with the default LAN, so the reports of LAN clients count as
+  coming from the upstream and no stream is forwarded
+  ([RESEARCH.md section 8](RESEARCH.md#8-routing-acceleration-and-iptv)). The line came with the
+  package in 2021, and issue openwrt/packages#22410 (2023) reports the same. **Submitted** on
+  2026-11-23 as [openwrt/packages#31417](https://github.com/openwrt/packages/pull/31417)
+  (`altnet 0.0.0.0/0`, with the QEMU bench of 2026-11-01). The build leaves IPTV out, so there is
+  nothing to drop here.
 - **mt76: warnings when the modules are unloaded** → openwrt/mt76 (a report, found 2026-11-08 while
   modules were swapped on the debug image). `rmmod` of `mt76x2e` and `mt7603e` gives
   `WARNING … at net/core/dev.h:159 page_pool_disable_direct_recycling` from `mt76_dma_cleanup()` →
@@ -450,25 +509,42 @@ Each patch the fork carries gets an item here: what it waits for, and when to dr
   submit it to openwrt/mt76 ([AGENTS.md](AGENTS.md#upstream-contributions)); drop it once the mt76
   of the build has it.
 - **WAN isolation of `rt3050-esw`** (`target/linux/ramips/files/drivers/net/ethernet/ralink/esw_rt3050.c`,
-  checked on the router on 2026-11-03): submit to openwrt/openwrt; drop the change once the driver of a
-  release keeps the WAN port isolated until it is configured.
+  checked on the router on 2026-11-03): comment on openwrt/openwrt#25123 first (To submit upstream);
+  drop the change once the driver of a release keeps the WAN port isolated until it is configured,
+  with this fix or another one.
 - **https-dns-proxy: the backup of an empty dnsmasq server list** (`feeds-patches/packages/0001-*.patch`):
-  submit to openwrt/packages ([AGENTS.md](AGENTS.md#upstream-contributions)); drop it once the feed
-  tests that the backup exists.
+  the fix is waiting in [mossdef-org/https-dns-proxy#13](https://github.com/mossdef-org/https-dns-proxy/pull/13)
+  (our openwrt/packages#31416 was closed in its favour); drop it once the feed of the build tests
+  that the backup exists.
 - **The open pull requests of openwrt/mt76** (`0323` #1166, `0324` #941, `0325` #1136, taken on
-  2026-11-06): drop each one when mt76 has it, or adapt it to the version that is merged.
+  2026-11-06): drop each one when mt76 has it, or adapt it to the version that is merged. `0323`
+  is covered in master by `4cc2907f` ("mt7603: avoid deadlock on failed channel config", David
+  Bauer, 2026-11-03): drop it once the mt76 of the build has that commit.
 - **The 22 mt76 commits** (`0300`–`0321`): drop each one that the mt76 of a new OpenWrt release contains
   ([UPGRADING.md section 2.2](UPGRADING.md#22-merge-the-new-tag)).
-- **The 5 GHz TX optimizations** (`0328`–`0331`): drop each one when upstream mt76 merges it, or
-  adapt the remaining patches and `tx_opt` bits around what was merged.
+- **The 5 GHz TX optimizations** (`0328`–`0331`, submitted as openwrt/mt76#1193 and #1194 without
+  `tx_opt`): drop each one when the mt76 of the build has it, or adapt the remaining patches and
+  `tx_opt` bits around what was merged.
 - **ACS driver fixes** (`0333`, `0334`): drop `0333` when upstream `mt76` restores `mac_work` re-queue
   in `mt76x02` `set_channel`; drop `0334` when `mt76_sw_scan()` resets the operating channel's
   survey.
-- **hostapd ACS patches** (`471`, `472`): drop `471` when OpenWrt updates
-  `470-survey_data_fallback.patch`; keep `472` (`acs_scan_duration` + `duration_advisory`) local and
-  recheck `driver.h`, `driver_nl80211_scan.c`, and `wpa_supplicant/scan.c` on hostapd updates.
-- **LuCI auto-channel patch** (`feeds-patches/luci/0001-*.patch`): drop if OpenWrt's LuCI feed
-  adds equivalent options for `channels` (`1-11`/`1-13`) and `acs_exclude_dfs`.
+- **hostapd ACS patches** (`471`, `472`): drop `471` together with `470` when the build moves to a
+  hostapd without `470` (main dropped it in `4fccf6885a`). ACS on these radios then ranks channels
+  by the count of networks, since their surveys have no noise floor: check the presets of
+  automatic channel selection again then. Keep `472` (`acs_scan_duration` + `duration_advisory`)
+  local and recheck `driver.h`, `driver_nl80211_scan.c`, and `wpa_supplicant/scan.c` on hostapd
+  updates.
+- **LuCI auto-channel patch** (`feeds-patches/luci/0001-*.patch`): drop the DFS checkbox once the
+  LuCI feed of the build has it ([openwrt/luci#9295](https://github.com/openwrt/luci/pull/9295),
+  in `openwrt-25.12` since 2026-11-26 as `0ffd555907`; the box means the opposite:
+  "Exclude DFS channels"; adapt the build's own checkbox then); the checkbox of channels 12–13
+  stays.
+- **xl2tpd built as C17** (`feeds-patches/packages/0002-*.patch`): drop it once the packages feed of
+  the build has xl2tpd 1.3.19 or newer (master has 1.3.20 since openwrt/packages#31377;
+  `openwrt-25.12` does not).
+- **The delay interrupt of the frame engine** (`mtk_eth_soc.c`, `mtk_eth_soc.h`, `ethtool.c` of
+  `target/linux/ramips/files/drivers/net/ethernet/ralink/`): drop the change once the driver of a
+  release has it.
 - **GCC 15.3.0** (three commits of OpenWrt main, [UPGRADING.md section 1.1](UPGRADING.md#11-this-builds-commits)):
   drop them once the series builds 15.3.0 or newer by default.
 - **WAN link watch** (`files/etc/init.d/a5v4-wan-watch`, `files/usr/libexec/a5v4-wan-watch`,

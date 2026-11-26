@@ -1,0 +1,38 @@
+From ddb9bb82ceb927d639aba3670077be86165e386b Mon Sep 17 00:00:00 2001
+From: Valentin Berezhnoy <dreyksmail@gmail.com>
+Date: Mon, 23 Nov 2026 07:18:54 +0200
+Subject: [PATCH 1/2] luci-mod-network: add acs_exclude_dfs option
+
+The acs_exclude_dfs option of a wifi-device makes the automatic channel
+selection of hostapd skip the DFS channels. Show it under General
+Setup of a 5 GHz radio while the channel is set to auto.
+
+DFS channels need a radar check of 1 to 10 minutes before the access
+point starts, and the access point has to leave the channel when a
+radar is detected, so users of auto often want to keep away from them.
+
+Assisted-by: LLM
+Signed-off-by: Valentin Berezhnoy <dreyksmail@gmail.com>
+(cherry picked from commit 99a2e8933f2f1a3b44656780d84d31626ad8c8bf)
+(cherry picked from commit 0ffd555907816f80174842f2387e42ccb81d7167)
+---
+ .../htdocs/luci-static/resources/view/network/wireless.js      | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js b/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js
+index 7ad2e0a7ed..31feb60318 100644
+--- a/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js
++++ b/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js
+@@ -1021,6 +1021,9 @@ return view.extend({
+ 				o.ucisection = s.section;
+ 
+ 				if (hwtype == 'mac80211') {
++					o = ss.taboption('general', form.Flag, 'acs_exclude_dfs', _('Exclude DFS channels'), _('Automatic channel selection skips the DFS channels. These need a radar check of 1 to 10 minutes before the access point starts, and the access point has to leave the channel when a radar is detected. Where all 5 GHz channels are DFS channels, no channel is found then.'));
++					o.depends({'_freq': /,5g,auto$/});
++
+ 					o = ss.taboption('general', form.Flag, 'legacy_rates', _('Allow legacy 802.11b rates'), _('Legacy or badly behaving devices may require legacy 802.11b rates to interoperate. Airtime efficiency may be significantly reduced where these are used. It is recommended to not allow 802.11b rates where possible.'));
+ 					o.depends({'_freq': '2g', '!contains': true});
+ 
+-- 
+2.53.0
+

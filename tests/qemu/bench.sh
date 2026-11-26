@@ -1670,8 +1670,10 @@ t_acs_luci() {
     js="$(nsx lan curl -s --max-time 60 http://192.168.1.1/luci-static/resources/view/network/wireless.js)"
     echo "$js" | grep -q 'acs_exclude_dfs' || { echo "missing acs_exclude_dfs in wireless.js"; return 1; }
     echo "$js" | grep -q 'Include channels 12 and 13 in automatic channel selection' || { echo "missing 12-13 label in wireless.js"; return 1; }
-    echo "$js" | grep -q 'Where every 5 GHz channel needs a radar check, automatic selection works only with this box on' || { echo "missing all-DFS note in wireless.js"; return 1; }
-    r 'grep -q "Автовыбор включая DFS-каналы" /usr/lib/lua/luci/i18n/base.ru.lmo && grep -q "Автовыбор включая каналы 12 и 13" /usr/lib/lua/luci/i18n/base.ru.lmo && grep -q "автовыбор работает только с этой галочкой" /usr/lib/lua/luci/i18n/base.ru.lmo' || {
+    echo "$js" | grep -q "_('Exclude DFS channels')" || { echo "missing the upstream DFS option in wireless.js"; return 1; }
+    echo "$js" | grep -q 'Where all 5 GHz channels are DFS channels, no channel is found then' || { echo "missing all-DFS note in wireless.js"; return 1; }
+    ! echo "$js" | grep -q 'Include DFS channels' || { echo "the old inverted DFS checkbox is still in wireless.js"; return 1; }
+    r 'grep -q "Исключить DFS-каналы" /usr/lib/lua/luci/i18n/base.ru.lmo && grep -q "Автовыбор включая каналы 12 и 13" /usr/lib/lua/luci/i18n/base.ru.lmo && grep -q "все каналы 5 ГГц — DFS-каналы" /usr/lib/lua/luci/i18n/base.ru.lmo' || {
         echo "missing Russian strings in base.ru.lmo"; return 1
     }
 }

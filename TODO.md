@@ -148,7 +148,7 @@ sources*).
 
 - **Automatic channel selection** (`package/kernel/mt76/patches/0333`, `0334`;
   `package/network/services/hostapd/patches/471`, `472`,
-  the presets, `feeds-patches/luci/0001-*.patch`,
+  the presets, `feeds-patches/luci/`,
   [RESEARCH.md section 19](RESEARCH.md#19-automatic-channel-selection)): checked on 2026-11-19
   with a debug and a test image (the `mac_work` trace, the fresh survey after a scan, the time
   and choice of ACS per band, 3 hours on the test image). Left, on the release:
@@ -463,6 +463,14 @@ the table in AGENTS.md gets the link.
   It needs an image without `0326` and with #1138, flashed with the owner's OK, and an A/B of the
   2.4 GHz TX power and of the clients' RSSI. A result would make a test report for #1138 worth
   posting.
+- **luci-mod-network: a field for the channels of automatic selection** → openwrt/luci (a
+  candidate). The checkbox of channels 12–13 (`feeds-patches/luci/0002`) only toggles `channels`
+  between `1-13` and `1-11`: too narrow for upstream. A general field for the `channels` list of
+  `auto`, with validation of the input, would make it a special case.
+  [openwrt/luci#6810](https://github.com/openwrt/luci/pull/6810) (2024) tried such a field. The
+  maintainers asked first what it brings, then for validation, and discussed whether `channels`
+  matters also outside `auto` (the fallback channels after a radar); it was closed. A new PR has
+  to answer those points: new code, a test in a browser, and a discussion on when to show it.
 - **ramips: ethernet: ralink: delay interrupt, set by `ethtool -C`** → openwrt/openwrt
   (`8a91c22f68`, [RESEARCH.md section 12](RESEARCH.md#12-tests-on-the-router)): over the cable
   0.67 → 0.54 CPU per Mbit/s downloading and a third of the interrupts, ping at idle 0.2 ms
@@ -534,11 +542,11 @@ Each patch the fork carries gets an item here: what it waits for, and when to dr
   automatic channel selection again then. Keep `472` (`acs_scan_duration` + `duration_advisory`)
   local and recheck `driver.h`, `driver_nl80211_scan.c`, and `wpa_supplicant/scan.c` on hostapd
   updates.
-- **LuCI auto-channel patch** (`feeds-patches/luci/0001-*.patch`): drop the DFS checkbox once the
-  LuCI feed of the build has it ([openwrt/luci#9295](https://github.com/openwrt/luci/pull/9295),
-  in `openwrt-25.12` since 2026-11-26 as `0ffd555907`; the box means the opposite:
-  "Exclude DFS channels"; adapt the build's own checkbox then); the checkbox of channels 12–13
-  stays.
+- **LuCI auto-channel patches** (`feeds-patches/luci/`): `0001` is the upstream commit `0ffd555907`
+  of `openwrt-25.12` ([openwrt/luci#9295](https://github.com/openwrt/luci/pull/9295), "Exclude DFS
+  channels", since 2026-11-26 in place of the inverted checkbox of the build): drop it once the
+  LuCI feed of the build is at or past that commit. `0002` (channels 12–13, `retain`, Russian
+  strings) stays.
 - **xl2tpd built as C17** (`feeds-patches/packages/0002-*.patch`): drop it once the packages feed of
   the build has xl2tpd 1.3.19 or newer (master has 1.3.20 since openwrt/packages#31377;
   `openwrt-25.12` does not).

@@ -5,7 +5,7 @@ Guidance for AI coding agents (and people) working on this repository.
 **Read the documentation first:** `README.md` and `README.ru.md` (for users), `UPGRADING.md` (every file this fork adds or changes, and how it is ported to a new
 OpenWrt release), `RESEARCH.md` (the measurements and source checks behind the defaults; each
 section ends with its decision, so do not propose a rejected option again without new data) and
-`TODO.md` (the plan of the first release, what is still to be checked and measured, open
+`TODO.md` (what is still to be checked and measured, open
 decisions, patches to drop once upstream has the fix, deferred candidates). `BUILDING.md` and
 `BUILDING.ru.md` describe the build for people who build the firmware themselves. OpenWrt's own
 `.github/llm-review-rules.md` applies to patches. This file only adds what those documents do not
@@ -183,14 +183,14 @@ Waiting upstream (update this list when one is merged or closed, and drop the fo
 
 | Change in this fork | Submitted as |
 |---|---|
-| mt7603: let the dynamic sensitivity start from 0 (own fix, `RESEARCH.md` section 6) | not yet: submit to openwrt/mt76 after the test on the router |
-| ramips: rt3050-esw: keep the WAN port disabled until it is configured (`RESEARCH.md` section 1) | not yet: openwrt/openwrt#25123 fixes the same leak another way; comment there first (`TODO.md`, To submit upstream) |
+| mt7603: let the dynamic sensitivity start from 0 (own fix, `RESEARCH.md` sections 6 and 12) | [openwrt/mt76#1198](https://github.com/openwrt/mt76/pull/1198), opened 2026-11-28 |
+| ramips: rt3050-esw: keep the WAN port disabled until it is configured (`RESEARCH.md` section 1) | not submitted: commented in openwrt/openwrt#25123 on 2026-11-23; the DSA driver of the MT7628 switch removes the leak, so no own pull request (`TODO.md`, When upstream merges) |
 | https-dns-proxy: keep the backup of an empty dnsmasq server list (`feeds-patches/packages/0001-*.patch`, `RESEARCH.md` section 14; shared with openwrt-ax3200) | closed on 2026-11-26 in favour of [mossdef-org/https-dns-proxy#13](https://github.com/mossdef-org/https-dns-proxy/pull/13) (the same fix in the package's upstream; was [openwrt/packages#31416](https://github.com/openwrt/packages/pull/31416)) |
 | luci-mod-network: a DFS checkbox for automatic channel selection (`feeds-patches/luci/0001-*.patch`, the upstream commit since 2026-11-26; `RESEARCH.md` section 19; shared with openwrt-ax3200) | [openwrt/luci#9295](https://github.com/openwrt/luci/pull/9295), merged into master 2026-11-23 (`8cbf099781`) and into `openwrt-25.12` 2026-11-26 (`0ffd555907`) |
 | xl2tpd: build with GCC 15 (`feeds-patches/packages/0002-*.patch`, shared with openwrt-ax3200) | fixed in master by others: [openwrt/packages#31377](https://github.com/openwrt/packages/pull/31377) (1.3.20, merged 2026-11-21); not in `openwrt-25.12` |
-| ramips: ethernet: ralink: delay interrupt, set by `ethtool -C` (`RESEARCH.md` section 12) | not yet: rebase onto main and test an image of main first (`TODO.md`, To submit upstream) |
+| ramips: ethernet: ralink: delay interrupt, set by `ethtool -C` (`RESEARCH.md` section 12) | [openwrt/openwrt#26995](https://github.com/openwrt/openwrt/pull/26995), opened 2026-11-28 (from the branch `pr/ralink-eth-delay-int` of `Dreyk007/openwrt-ax3200`, the account's fork of openwrt) |
 | mt76x02: fewer register reads in the 5 GHz TX path (`0328`–`0331`, `RESEARCH.md` section 12) | `0328` as [openwrt/mt76#1193](https://github.com/openwrt/mt76/pull/1193) and `0329`–`0331` as [openwrt/mt76#1194](https://github.com/openwrt/mt76/pull/1194), both opened 2026-11-26 |
-| mt76x02: restart `mac_work` after a channel change (`0333`, `RESEARCH.md` section 19) | not yet: to openwrt/mt76 after days on the release (`TODO.md`, To submit upstream) |
+| mt76x02: restart `mac_work` after a channel change (`0333`, `RESEARCH.md` section 19) | fixed in mt76 master by others: `281d2406` (Rosen Penev, via linux-wireless, merged 2026-11-20) |
 | mt76: a fresh survey of the operating channel at a scan (`0334`, `RESEARCH.md` section 19; shared with openwrt-ax3200) | [openwrt/mt76#1191](https://github.com/openwrt/mt76/pull/1191), opened 2026-11-23 |
 | net/skbuff: no `BUG()` on bad arguments to `pskb_expand_head()` (`target/linux/ramips/patches-6.12/978-*.patch`, shared with openwrt-ax3200) | submitted by neither build: net-next `c7d8bc3dd511`, not marked for stable; drop it on a kernel that has it (`UPGRADING.md` 1.3) |
 | GCC 15.3.0 (three commits of OpenWrt main, shared with openwrt-ax3200) | submitted by neither build: in OpenWrt main, not in `openwrt-25.12`; drop on a series with GCC 15.3.0 or newer (`UPGRADING.md` 1.3) |

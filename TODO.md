@@ -77,8 +77,8 @@ sources*).
   - the clients of both bands and how often they reconnect;
   - `MemAvailable`;
   - WAN, `wg0` and DoH.
-- **Automatic channel selection** (`package/kernel/mt76/patches/0333`, `0334`;
-  `package/network/services/hostapd/patches/471`, `472`,
+- **Automatic channel selection** (`package/kernel/mt76/patches/0334`, and `0339` in place of
+  `0333`; `package/network/services/hostapd/patches/471`, `472`,
   the presets, `feeds-patches/luci/`,
   [RESEARCH.md section 19](RESEARCH.md#19-automatic-channel-selection)): checked on 2026-11-19
   with a debug and a test image (the `mac_work` trace, the fresh survey after a scan, the time
@@ -295,18 +295,6 @@ disclosed in the PR, OpenWrt's `check_formalities.sh` before submitting). Once o
 the table in AGENTS.md gets the link and the item leaves this list; what is left here are
 candidates.
 
-- **Test openwrt/mt76#1138 on the router** (a candidate). Its three fixes come from a board whose
-  radios sit on a PCIe host without MSI, INTx only, as the MT7612E on the MT7628 does:
-  - ack all pending interrupt sources in `mt76x02_irq_handler()`, not only the masked ones;
-  - do not enable the TX delay interrupt of mt76x2, the opposite of `0326`;
-  - mt7603: queue the real EEPROM upload before `mt7603_dma_sched_init()`. A zeroed
-    EFUSE_BUFFER_MODE message there latched blank power defaults and cost about 31 dB of 2.4 GHz
-    TX power on that board. Whether this relates to the poor 2.4 GHz range of some v4 units
-    (wiki) is unknown.
-
-  It needs an image without `0326` and with #1138, flashed with the owner's OK, and an A/B of the
-  2.4 GHz TX power and of the clients' RSSI. A result would make a test report for #1138 worth
-  posting.
 - **luci-mod-network: a field for the channels of automatic selection** → openwrt/luci (a
   candidate). The checkbox of channels 12–13 (`feeds-patches/luci/0002`) only toggles `channels`
   between `1-13` and `1-11`: too narrow for upstream. A general field for the `channels` list of
@@ -332,18 +320,15 @@ Each patch the fork carries gets an item here: what it waits for, and when to dr
   the fix is waiting in [mossdef-org/https-dns-proxy#13](https://github.com/mossdef-org/https-dns-proxy/pull/13)
   (our openwrt/packages#31416 was closed in its favour); drop it once the feed of the build tests
   that the backup exists.
-- **The open pull requests of openwrt/mt76** (`0323` #1166, `0324` #941, `0325` #1136, taken on
-  2026-11-06): drop each one when mt76 has it, or adapt it to the version that is merged. `0323`
-  is covered in master by `4cc2907f` ("mt7603: avoid deadlock on failed channel config", David
-  Bauer, 2026-11-03): drop it once the mt76 of the build has that commit.
+- **The open pull requests of openwrt/mt76** (`0324` #941, `0325` #1136, taken on
+  2026-11-06): drop each one when mt76 has it, or adapt it to the version that is merged.
 - **The 22 mt76 commits** (`0300`–`0321`): drop each one that the mt76 of a new OpenWrt release contains
   ([UPGRADING.md section 2.2](UPGRADING.md#22-merge-the-new-tag)).
 - **The 5 GHz TX optimizations** (`0328`–`0331`, submitted as openwrt/mt76#1193 and #1194 without
   `tx_opt`): drop each one when the mt76 of the build has it, or adapt the remaining patches and
   `tx_opt` bits around what was merged.
-- **ACS driver fixes** (`0333`, `0334`): drop `0333` once the mt76 of the build has `281d2406` (mt76
-  master since 2026-11-20, the same re-queue without the `MT76_STATE_RUNNING` check); drop `0334`
-  when `mt76_sw_scan()` resets the operating channel's survey (openwrt/mt76#1191).
+- **ACS driver fixes** (`0334`): drop it when `mt76_sw_scan()` resets the operating channel's
+  survey (openwrt/mt76#1191).
 - **hostapd ACS patches** (`471`, `472`): drop `471` together with `470` when the build moves to a
   hostapd without `470` (main dropped it in `4fccf6885a`). ACS on these radios then ranks channels
   by the count of networks, since their surveys have no noise floor: check the presets of
@@ -376,7 +361,8 @@ Each patch the fork carries gets an item here: what it waits for, and when to dr
 
 Postponed by the owner on 2026-11-07, with PPPoE on the router (the bench covers it):
 
-- **mt7603 hangs when the 2.4 GHz radio is reconfigured under load** (the deadlock fix `0323` is in the build) (seen on 2026-11-03, a serious
+- **mt7603 hangs when the 2.4 GHz radio is reconfigured under load** (the deadlock fix is
+  `0342`, the upstream `4cc2907f`; `0323` before 2026-11-29) (seen on 2026-11-03, a serious
   bug): `htmode` HT20 → HT40 and `wifi up radio0` while a download with many TCP flows kept the
   channel 88 % busy. At the teardown of `phy0-ap0` the firmware did not answer `MCU message 08`
   (`MCU_EXT_CMD_CHANNEL_SWITCH`),
@@ -398,7 +384,8 @@ Postponed by the owner on 2026-11-07, with PPPoE on the router (the bench covers
   `mt7603_set_channel()` calls `mt7603_mac_work()` directly, which takes `dev->mutex` that
   `mt76_set_channel()` already holds: the driver deadlocks, as seen here (hostapd in `D`).
   openwrt/mt76 PR #1166 (a draft, MT7628 on a TL-MR3420 v5) queues the work instead; our mt76
-  has the same code. Taken as `0323` (2026-11-06); the MCU timeout itself stays, but the watchdog
+  has the same code. Taken as `0323` (2026-11-06), replaced by the upstream `4cc2907f` (`0342`)
+  on 2026-11-29; the MCU timeout itself stays, but the watchdog
   can then recover. Repeat `hangtcp.sh` with a client that keeps its flows. The OpenWrt forum reports 2.4 GHz stopping under heavy traffic until a reboot on
   21.02 and 22.03, without a reconfiguration ([RESEARCH.md section 16](RESEARCH.md#16-the-openwrt-forum)).
 - **A DFS channel on 5 GHz** (e.g. 52 or 100): the access point starts after the channel check;

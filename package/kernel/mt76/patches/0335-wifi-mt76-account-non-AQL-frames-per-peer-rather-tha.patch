@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Felix Fietkau <nbd@nbd.name>
+Date: Tue, 18 Aug 2026 12:58:25 +0000
+Subject: [PATCH] wifi: mt76: account non-AQL frames per peer rather than per
+ link
+
+The driver increments wcid->non_aql_packets when a frame goes to the
+hardware queue. The completion path decrements the counter again.
+
+For an MLO peer, the hardware reports the completion on the link that it
+used for the transmission. This link can differ from the link that the
+driver queued the frame on. In that case, the increment and the
+decrement go to different link wcids, and the count drifts upwards until
+it blocks the station.
+
+Keep the count on the wcid of the primary link, like the other peer-wide
+state.
+
+Link: https://patch.msgid.link/20260818125825.395538-5-nbd@nbd.name
+Signed-off-by: Felix Fietkau <nbd@nbd.name>
+(cherry picked from commit 2c84469c8fc854775fab02ec1e0b20df137c41b6)
+[adapted: the tx.c hunk of the commit conflicts with the TX patches of the build and only changes MLO non-AQL accounting; only the mt76_wcid_primary() helper is needed]
+
+---
+ mt76.h | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/mt76.h b/mt76.h
+index 36933312..0f31d903 100644
+--- a/mt76.h
++++ b/mt76.h
+@@ -1434,6 +1434,13 @@ mtxq_to_txq(struct mt76_txq *mtxq)
+ 	return container_of(ptr, struct ieee80211_txq, drv_priv);
+ }
+ 
++/* peer-wide state uses the wcid of the primary link */
++static inline struct mt76_wcid *
++mt76_wcid_primary(struct mt76_wcid *wcid)
++{
++	return wcid->def_wcid ? wcid->def_wcid : wcid;
++}
++
+ static inline struct ieee80211_sta *
+ wcid_to_sta(struct mt76_wcid *wcid)
+ {

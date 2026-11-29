@@ -361,8 +361,10 @@ Each patch the fork carries gets an item here: what it waits for, and when to dr
 - **The delay interrupt of the frame engine** (`mtk_eth_soc.c`, `mtk_eth_soc.h`, `ethtool.c` of
   `target/linux/ramips/files/drivers/net/ethernet/ralink/`), submitted as
   [openwrt/openwrt#26995](https://github.com/openwrt/openwrt/pull/26995): drop the change once the
-  driver of a release has it. The upstream version differs: a per-SoC default, the value kept over
-  a DMA reset, extack messages. Take that one if 25.12 gets a backport first.
+  driver of a release has it. The upstream version differs: it is off by default, with the DT
+  properties `mediatek,{rx,tx}-delay-{us,frames}`; the Archer C50 v4 opts in in its DTS, in a
+  separate commit; the value is kept over a DMA reset; and it has extack messages. The interrupt
+  handler fix is the same in both. Take that one if 25.12 gets a backport first.
 - **GCC 15.3.0** (three commits of OpenWrt main, [UPGRADING.md section 1.1](UPGRADING.md#11-this-builds-commits)):
   drop them once the series builds 15.3.0 or newer by default.
 - **WAN link watch** (`files/etc/init.d/a5v4-wan-watch`, `files/usr/libexec/a5v4-wan-watch`,

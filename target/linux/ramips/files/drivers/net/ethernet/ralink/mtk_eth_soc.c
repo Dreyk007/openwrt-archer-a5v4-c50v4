@@ -178,8 +178,9 @@ static void fe_update_irq_en(struct fe_priv *priv)
 			fe_dly_int_bit(priv, false) : priv->soc->tx_int;
 }
 
-/* Called by ethtool -C. The poll scheduled at the end enables the interrupts
- * of the new configuration when it completes.
+/* Called by ethtool -C. A poll that was running while napi_disable() waited
+ * enables the interrupts at its end; mask them again. The poll scheduled at
+ * the end enables the interrupts of the new configuration when it completes.
  */
 void fe_set_dly_int(struct fe_priv *priv, u32 cfg)
 {
@@ -188,6 +189,7 @@ void fe_set_dly_int(struct fe_priv *priv, u32 cfg)
 	if (running) {
 		fe_int_disable(fe_int_all(priv));
 		napi_disable(&priv->rx_napi);
+		fe_int_disable(fe_int_all(priv));
 	}
 
 	priv->dly_int_cfg = cfg;
@@ -1176,10 +1178,12 @@ static irqreturn_t fe_handle_irq(int irq, void *dev)
 
 	int_mask = fe_int_all(priv);
 	if (likely(status & int_mask)) {
-		if (likely(napi_schedule_prep(&priv->rx_napi))) {
-			fe_int_disable(int_mask);
+		/* With NAPI disabled a status bit would otherwise keep the
+		 * level interrupt asserted.
+		 */
+		fe_int_disable(int_mask);
+		if (likely(napi_schedule_prep(&priv->rx_napi)))
 			__napi_schedule(&priv->rx_napi);
-		}
 	} else {
 		fe_reg_w32(status, FE_REG_FE_INT_STATUS);
 	}

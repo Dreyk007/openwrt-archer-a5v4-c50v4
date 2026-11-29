@@ -50,9 +50,10 @@ Archer A5 v4** (also v4.2 and v4.20) **and Archer C50 v4**, one device with one 
   * During those transfers the router's own programs got the CPU within a millisecond.
   * Where the CPU is the limit, 5 GHz carried up to 10 % more: UDP from the router to a client while the 2.4 GHz radio was busy.
 * **Fewer Wi-Fi faults** ([section 4](#4-wi-fi)):
-  * 22 driver fixes from the development of mt76, the Wi-Fi driver. They cover clients in power save, a kernel panic when a radio
-    recovers, and a stalled 5 GHz queue;
-  * three more fixes, among them one for a hang of the 2.4 GHz radio after a failed channel switch;
+  * 31 driver fixes from the development of mt76, the Wi-Fi driver. They cover clients in power save, a kernel panic when a radio
+    recovers, a stalled 5 GHz queue, a hang of the 2.4 GHz radio after a failed channel switch, and broadcasts lost after a change
+    of the group key while the router is a Wi-Fi client;
+  * two more fixes, for the queue parameters and the signal strength of 2.4 GHz;
   * the adaptive sensitivity of the 2.4 GHz radio works again.
 * **A faster boot:** the flash is read at 48 or 64 MHz instead of 10 MHz. In the tests the internet was up 69 s earlier, and both
   Wi-Fi networks 100–140 s earlier ([section 3](#3-flash-and-boot)).
@@ -61,7 +62,9 @@ Archer A5 v4** (also v4.2 and v4.20) **and Archer C50 v4**, one device with one 
   Until a tunnel exists, the VPN modules are not loaded and take no memory ([VPN](#vpn-wireguard-and-amneziawg)).
 * **The option to get the internet over another Wi-Fi network** (a hotel, a neighbour's router, a phone's hotspot) with
   travelmate. Off by default ([Internet over Wi-Fi](#internet-over-wi-fi-wisp)).
-* **The internet connection:** DHCP, PPPoE, L2TP and IPv6 are built in ([Internet connection](#internet-connection)).
+* **The internet connection:** DHCP, PPPoE, L2TP and IPv6 are built in. Before an update or a reboot the router closes its PPPoE
+  session, so the ISP lets it log in again at once ([Internet connection](#internet-connection),
+  [section 7](#7-fixes-ahead-of-openwrt-25127)).
 * **Safer defaults** ([section 6](#6-firewall-and-services), [section 7](#7-fixes-ahead-of-openwrt-25127)):
   * WPA2/WPA3 on 5 GHz;
   * a firewall that gives no answer on closed ports;
@@ -277,13 +280,18 @@ Details: [RESEARCH.md](RESEARCH.md#12-tests-on-the-router), [the chips](RESEARCH
   * **network names** `archer-c50-v4-2g-0xxxx` and `archer-c50-v4-5g-1xxxx`, where `xxxx` is the end of the router's MAC address,
     and the password **`12345678`**.
 * **Driver fixes** (mt76, the Wi-Fi driver of both radios):
-  * **22 fixes from its development:**
+  * **31 fixes from its development:**
     * clients in power save, whose traffic stalled until they woke up;
     * a kernel panic when the 5 GHz radio recovers, and broadcasts lost after it;
     * a 5 GHz queue that stopped under load;
-    * the signal strength of the clients, which the 5 GHz receiver uses to set its gain.
-  * **Three more fixes:**
+    * the signal strength of the clients, which the 5 GHz receiver uses to set its gain;
     * a hang of the 2.4 GHz radio after a failed channel switch;
+    * the router as a Wi-Fi client on 2.4 GHz (WISP): after every change of the group key it dropped the broadcasts of the new
+      key as replays, until their counter passed that of the old key;
+    * the replay check of aggregated frames, which a frame could pass out of order;
+    * reads of the 5 GHz driver past the end of a frame and through a wrong station pointer;
+    * the periodic work of the 5 GHz radio (channel statistics, fault checks), which stopped after a channel change.
+  * **Two more fixes:**
     * the queue parameters of 2.4 GHz after a change of the slot time;
     * a more precise signal strength of 2.4 GHz clients.
   * **An own fix:** the adaptive sensitivity of the 2.4 GHz radio, off since 2020 through a bug, works again. On a busy channel it
@@ -370,6 +378,17 @@ Details: [RESEARCH.md](RESEARCH.md#9-kernel-hardening).
   two CPU cores, so on this router it is practically unreachable; the fix is two lines.
 * **No kernel panic when a packet comes back in a state the kernel does not expect** (reported with zapret and with L2TP): the
   packet is dropped, and the kernel log shows a warning once.
+* **PPPoE at an update or a reboot:** the router now closes its session first (PADT), so an ISP that allows one session per login
+  accepts the next login at once. Before, pppd was stopped before it could close the session, and such an ISP could refuse the
+  router after the reboot. Checked against the emulated ISP of the test bench.
+* **PPP and PPPoE in the kernel:** four fixes from the mainline kernel, among them a socket reused while it was still in use and a
+  stale pointer in the PPP compression code.
+* **Software flow offloading:** three fixes from the mainline kernel, for TCP connections that are closing and for the checksum of
+  packets in PPPoE or VLAN.
+* **hostapd:** no crash when the Wi-Fi settings are reloaded. The crash took every network of both radios down until Wi-Fi
+  restarted.
+* **Encrypted DNS (https-dns-proxy):** while the internet connection is down, the proxies no longer exit and restart every few
+  seconds; they keep running and answer as soon as the connection is back.
 
 ### 8. How the Defaults Are Applied
 * **Once per configuration.**
@@ -409,7 +428,7 @@ Details: [RESEARCH.md](RESEARCH.md#10-what-the-image-leaves-out).
 
 ## Flash and RAM
 * **Flash, 8 MiB:** the bootloaders and the factory data, and 7616 KiB for the firmware.
-  * The image takes 6401 KiB, which leaves **1215 KiB for the settings**.
+  * The image takes 6465 KiB, which leaves **1151 KiB for the settings**.
   * The official image of 25.12.6 takes 5952 KiB and leaves 1664 KiB, but packages installed later also have to fit there.
 * **RAM, 64 MiB:** after the kernel, 58.6 MB are left for the system.
   * At idle 16–20 MB are available.
@@ -509,6 +528,7 @@ decryption loads the CPU heavily.
 **On by default:** DNS is encrypted, so its queries cannot be read or changed on the way.
 * A lookup takes 70–80 ms, and 40 lookups at once 1.3–1.9 s.
 * Devices keep their own DNS settings, so Android's Private DNS keeps working.
+* While the internet connection is down, DoH keeps running and answers again as soon as it is back.
 
 **To turn it off:** LuCI → *Services → HTTPS DNS Proxy* → *Stop* and *Disable*, or:
 ```sh

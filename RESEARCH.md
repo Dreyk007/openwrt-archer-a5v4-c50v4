@@ -1178,6 +1178,50 @@ Source inspection of `mt76`, `mac80211`, `hostapd` (`2025.08.26`) and `wifi-scri
 
 **Upstream (checked on 2026-11-20, updated on 2026-11-29):** mt76 master has the fix of `0333` as `281d2406`, taken as `0339`, and still lacks `0334`. OpenWrt main dropped `470` in `4fccf6885a` (2026-10-20): hostap `6d06b4b0781f` ("ACS: BSS-based interference computation") falls back to the count of networks when the survey data is insufficient, which `470` prevented. `471` therefore stays in this build only, and on a hostapd without `470` (OpenWrt 26.x) ACS on these radios, whose surveys have no noise floor, ranks the channels by the networks it hears: the presets above need a new check then. LuCI had the DFS option once before (openwrt/luci#5242, 2021–2023), closed because the field could not be limited to 5 GHz with `auto`.
 
+## 20. The fixes of openwrt-ax3200, 2026-11-19 to 2026-11-23 (2026-11-29)
+
+**Range.** `c6e5cfe469` (2026-11-19) to `8661c087b1` (2026-11-23), the head of `origin/xq-25.12` fetched on 2026-11-29. Taken here in eleven commits; [UPGRADING.md 1.1 and 1.3](UPGRADING.md#11-this-builds-commits) list the files and who submits them upstream.
+
+| What | Where | From |
+|---|---|---|
+| ppp and pppoe fixes of Linux mainline | `ramips/patches-6.12/979`–`983` | `ce9b12a1f3` |
+| PPPoE GRO of `650` updated to the v7.2 version | `ramips/patches-6.12/984` | `009e2f2b61` |
+| flowtable: MAXACK, the CLOSING state, the VLAN/PPPoE checksum | `ramips/patches-6.12/985`–`987` | `3498978777` |
+| ppp 2.5.2 → 2.5.5 | `package/network/services/ppp/` | `b30c1b59ae` |
+| pppd: quote `reqprefix` and `ip6table`; warn about extra words | `ppp/files/ppp.sh` | `10005f1b6e` |
+| ppp6-up: no `<iface>_6` next to a DHCPv6 interface on the link | `ppp/files/lib/netifd/ppp6-up` | `d428012732` |
+| netifd sends SIGTERM to its helpers and waits (pppd: PADT) | `netifd/patches/0001`–`0006` | `932916d06d` |
+| hostapd: `set_bss_order()` on a BSS that is gone | `hostapd/src/src/ap/ucode.c` | `9660680a22` |
+| hostapd: ignore a Deauth/Disassoc TX status after its callback | `hostapd/patches/923` | `f22129b8b0` |
+| wifi-scripts: no `acs_exclude_dfs` at 160 and 320 MHz | `wifi-scripts/.../hostapd.uc` | `9a2c126844` |
+| https-dns-proxy 2026.10.19 | `feeds-patches/packages/0004` | `e310b7e738` |
+
+`e664f5dd4e` (luci-app-fwupdate: a fetch deadline and the reason of a failure in the log) was compared and needed no change: this build's `fwupdate` uses `curl` and has had the hard deadline (`--max-time 60` for the check, `DOWNLOAD_TIME` less the elapsed time for the download) and the `fetch_detail` in the log since its first commit of 2026-11-17. The differences are the curl error codes (`curl 28` → `network`) and `space` for a full `/tmp` instead of `stalled`. `af12f20ac2`, `7fc1734950`, `930a17fe7e`, `14c18d7d56` and `5fe42f254c` are already here; `b1e00dec17` (luci-app-tuning), the mt76 commits of their chips and the documents are not for this router.
+
+**Kernel patches.** All of `979`–`987` apply with `patch -p1 --fuzz=0` to a clean 6.12.112 after the generic patches (`backport-6.12`, `pending-6.12`, `hack-6.12`) and all ramips patches of the tree, in the order of `include/quilt.mk`; checked in a scratch tree on the build PC. The final kernel configuration has the options they need, built in: `CONFIG_PPP=y`, `CONFIG_PPPOE=y`, `CONFIG_PPP_ASYNC=y`, `CONFIG_NF_FLOW_TABLE=y`, `CONFIG_NF_FLOW_TABLE_INET=y`, `CONFIG_NFT_FLOW_OFFLOAD=y`. The symbol check of the build passed: the modules of the image take 504 symbols from the kernel, the same as the image of `ad235e8934`; `a5v4-ksyms.txt` unchanged.
+
+**Sizes** (release build of `0ce1caaa6e`; the image of `ad235e8934` from the MT76UP build of 2026-11-29):
+
+| | image | free for settings | kernel in flash | `root.squashfs` | kernel in RAM |
+|---|---|---|---|---|---|
+| `ad235e8934` | 6401 KiB (6,553,897 B) | 1215 KiB | 1920 KiB | 4477 KiB | 6432 KiB |
+| r4 | 6465 KiB (6,619,433 B) | 1151 KiB | 1920 KiB | 4481 KiB | 6432 KiB |
+| differs by | +64 KiB (one erase block) | −64 KiB | 0 | +4 KiB | 0 (text +1 KiB) |
+
+The package: `pppd` 341,935 → 346,415 B (+4,480), `pppoe.so` 29,718 → 29,714 B, `pppol2tp.so` unchanged (12,962 B); `ppp-2.5.5-r3.apk` is 162,712 B, `ppp-mod-pppoe` 13,288 B, `ppp-mod-pppol2tp` 4,908 B. The loadable modules stay 19 / 1266 KiB; `netifd` keeps its size (214,824 B).
+
+**QEMU bench.** The whole bench passed: 101 PASS, FAIL 0, skip 0 (`tmp/qemu-bench/results.txt` of the build PC). The checks of what was taken, with `--hook` (they are not part of `bench.sh`):
+
+* **netifd stop.** With the PPPoE WAN up, a `tcpdump` on the WAN side, then `/etc/init.d/network stop` and `start` from a detached `setsid` job: the capture holds the PADT from the router's WAN MAC and the session is back afterwards; no LCP Terminate-Request was seen at the WAN in this QEMU run (the peer's PADT is what ends the session at the ISP; openwrt-ax3200 saw the Terminate-Request on its hardware lab). This is the path procd takes before a sysupgrade; the real sysupgrade was tested by openwrt-ax3200 on its router, and this router's WAN is DHCP.
+* **ppp quoting.** With the bench server's `pap-secrets` holding only the line `"bench" * "pa ss'w0rd" *` (pppd keeps the first matching line, so a second line for the same client is never used), the router's PPPoE login with the password `pa ss'w0rd` — a space and a single quote — comes up; `pa ss-1` and `pa'ss-1` come up too. In `/proc/<pppd>/cmdline` pppd obfuscates the password with `?` (`??????????`, its 10 characters), as `OPT_HIDE` does.
+* **ppp6-up.** With `ipv6 auto` and `wan6` on `@wan`, no `wan_6` appears and the log says "not adding wan_6"; the control with `wan6` on the Ethernet device adds `wan_6`.
+* **https-dns-proxy.** The WAN side of the bench NATed through the container (the test needs the real DoH servers: iptables installed in the container, 198.19.0.0/24 on `br-wan0`, MASQUERADE for the router's WAN subnet and for 198.19.0.0/24, a route back to the router's WAN subnet, an address and default route in the WAN namespace; the scheme was checked with ping and TCP 443 from the router's subnet). The WAN link down for 200 s: the two proxies keep their PIDs, no `c-ares needed more IO event handler`, no procd crash loop. The proxies answer with real results through DoH before and after a 40 s flap (a NOERROR/NXDOMAIN status for a fresh name, an A record for `www.example.com`, and `curl https://www.example.com` 200 from the router afterwards), the `interface.*.up` trigger reloading the service after the flap as designed. A flap that leaves the bench's WAN namespace without its default route takes the router's internet down (ping 1.1.1.1 100 % loss) while the proxies, their listeners and dnsmasq are intact; re-adding that route restores the answers — a limitation of the hook's NAT path, not of the proxies.
+* **luci-app-fwupdate.** The check against a server that accepts and never answers ends at the 60 s deadline, `status.json` says `network` and the log names the reason (`curl: (28) Operation timed out …`).
+
+**On the router.** The r4 image was flashed with the settings kept and checked afterwards: both radios up, the 2.4 GHz clients back (the 5 GHz phone comes back late after a flash and had not returned within 30 minutes when the checks ended; hostapd logged no attempt from it, and the owner says that is usual), LAN, WAN, `wg0` and DoH work, `lsmod` complete, `dmesg` clean, the md5 of every `/etc/config/*` equal to the backup. The WAN of this router is DHCP, so the ppp, netifd and PPPoE changes are tested on the bench only.
+
+**Decision:** take the fixes; drop each as [UPGRADING.md 1.3](UPGRADING.md#13-patches-shared-with-openwrt-ax3200) and [TODO.md](TODO.md#when-upstream-merges) say.
+
 ## Sources
 
 * Datasheets of the flash chips: [GigaDevice GD25Q64C](https://www.espruino.com/datasheets/GD25Q64C.pdf), [Winbond W25Q64JV](https://static.chipdip.ru/lib/072/DOC006072803.pdf), [Winbond W25Q64FV](https://datasheet.sic-components.com/W25Q64FV.pdf), [ESMT (cFeon) EN25QH64A](https://endrich.com/Datenbl%C3%A4tter/Aktive%20Komponenten/EN25QH64A%282AC%29.pdf), [XMC XM25QH64C](https://www.xmcwh.com/uploads/207/XM25QH64C.pdf)

@@ -352,6 +352,22 @@ Each patch the fork carries gets an item here: what it waits for, and when to dr
   handler fix is the same in both. Take that one if 25.12 gets a backport first.
 - **GCC 15.3.0** (three commits of OpenWrt main, [UPGRADING.md section 1.1](UPGRADING.md#11-this-builds-commits)):
   drop them once the series builds 15.3.0 or newer by default.
+- **The ppp, pppoe and flowtable backports** (`target/linux/ramips/patches-6.12/979`–`987`,
+  [UPGRADING.md 1.3](UPGRADING.md#13-patches-shared-with-openwrt-ax3200)): each patch names its upstream
+  commit; drop it on a kernel that has that commit, and `984` together with `650` on `55a5d8fca836`.
+- **The netifd backport** (`package/network/config/netifd/patches/0001`–`0006`): openwrt-ax3200
+  submits it to `openwrt-25.12`; drop the six patches when the netifd of the build has the commits
+  (`1595cd7b25` first) and check a PPPoE sysupgrade on the bench.
+- **The two hostapd fixes** (`hostapd/patches/923`, `src/src/ap/ucode.c`, both of OpenWrt main and not
+  in `openwrt-25.12`): drop each when the hostapd of the build has it; `923` also leaves with the
+  next tag that carries `e8e130a85f50`.
+- **wifi-scripts: no `acs_exclude_dfs` at 160 and 320 MHz** (`files-ucode/.../hostapd.uc`, a fix of
+  openwrt-ax3200): drop it when wifi-scripts has it. It changes nothing at 80 MHz.
+- **https-dns-proxy 2026.10.19** (`feeds-patches/packages/0004-*.patch`): drop it once the packages
+  feed of the build has 2026.10.19 or newer; check the WAN outage on the QEMU bench.
+- **ppp 2.5.5 and the two ppp fixes** (`package/network/services/ppp/`, from OpenWrt main and not in
+  `openwrt-25.12`): check the next tag for 2.5.5, `d6934586b6` (`reqprefix`/`ip6table` quoting) and
+  the `<iface>_6` fix, and drop what it has.
 - **WAN link watch** (`files/etc/init.d/a5v4-wan-watch`, `files/usr/libexec/a5v4-wan-watch`,
   [RESEARCH.md section 18](RESEARCH.md#18-wan-link-watch)): drop the service when OpenWrt moves
   `mt76x8` to DSA (mainline `drivers/net/dsa/mt7628.c`), which gives each switch port its own
@@ -420,12 +436,26 @@ Postponed by the owner on 2026-11-07, with PPPoE on the router (the bench covers
 ## Next releases
 
 - **openwrt-ax3200** ([UPGRADING.md appendix D](UPGRADING.md#appendix-d-changes-of-openwrt-ax3200)): checked up to
-  `c6e5cfe469` (2026-11-19); what fits this router is taken.
+  `8661c087b1` (2026-11-23, 2026-11-29); what fits this router is taken.
+- **One firmware update mechanism with openwrt-ax3200** (the owner, 2026-11-29). `luci-app-fwupdate`
+  started from the same design in both builds and has drifted apart (compared on 2026-11-29):
+  - **Fetching:** here it runs on `curl` (`--max-time`, `--speed-limit`); there it runs on
+    `uclient-fetch` with a watchdog subshell for the deadline (`e664f5dd4e`).
+  - **Packages:** openwrt-ax3200 also reinstalls packages after an update
+    (`fwupdate-packages`, `uci-defaults/90-fwupdate-packages`, `keep.d`).
+  - **The rest:** every other file of the package differs too: the views, the rpcd plugin, the
+    daemon, the init script and the translations.
+
+  Bring both to one code base, so that a fix needs doing once. Choose the fetcher by its cost in
+  this image (`curl` is here anyway for travelmate), keep what this router lacks (no package
+  manager) out by configuration, and check the update path on the FWU stand and on the router.
 - **The PPPoE session at sysupgrade** (found in openwrt-ax3200 on 2026-11-16; the same code here): netifd
-  kills its pppd with `SIGKILL` before it sends PADT, so an ISP with one session per login may refuse the
-  login after the reboot. openwrt-ax3200 submits the fix (decided 2026-11-28): a backport of six netifd
-  commits of 2026-10 to `openwrt-25.12`, which send `SIGTERM` and wait. This build changes nothing and
-  gets it with `openwrt-25.12`; then check a PPPoE `sysupgrade` on the bench.
+  killed its pppd with `SIGKILL` before it sent PADT, so an ISP with one session per login may refuse the
+  login after the reboot. The build now carries the fix: the six netifd commits of 2026-10 backported as
+  `package/network/config/netifd/patches/0001`–`0006` ([UPGRADING.md 1.3](UPGRADING.md#13-patches-shared-with-openwrt-ax3200)).
+  openwrt-ax3200 submits the backport to `openwrt-25.12` (decided 2026-11-28). Drop the patches when the
+  netifd of the build has the six commits (`1595cd7b25` first) and check a PPPoE `sysupgrade` on the bench;
+  until then the bench checks the PADT on `/etc/init.d/network stop`.
 - **25.12.7 (Linux 6.12.113 or newer; `openwrt-25.12` has 6.12.116 since 2026-11-10).** Merge the tag
   ([UPGRADING.md section 2](UPGRADING.md#2-minor-release-eg-25126--25127)).
   Drop the eleven cherry-picks taken ahead of 25.12.7 (`ca-certificates` `4a686570eb`, `musl`
@@ -438,3 +468,8 @@ Postponed by the owner on 2026-11-07, with PPPoE on the router (the bench covers
   It also brings ucode of Git HEAD 2026-07-09 with backports (nl80211, ubus) and, with 6.12.114–116, two flowtable fixes
   ("avoid num_encaps underflow on bridge VLAN untag", "drop existing skb dst before skb_dst_set_noref()"): the bench's
   offload checks, then the update page (its rpcd plugin is ucode), LuCI and Wi-Fi on the router.
+  Check the new tag for what this build took ahead of it: ppp 2.5.5 with the quoting and `<iface>_6`
+  fixes (main `dd72c4c198`, `d6934586b6`; not in `openwrt-25.12` on 2026-11-29), hostapd `923`
+  (main `e8e130a85f50`) and the `set_bss_order()` fix (main PR #26635), and wifi-scripts'
+  `acs_exclude_dfs` at 160/320 MHz. Drop what it has; the netifd backport stays until
+  `openwrt-25.12` has it ([When upstream merges](#when-upstream-merges)).

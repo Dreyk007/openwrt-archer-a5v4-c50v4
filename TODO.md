@@ -456,10 +456,10 @@ Postponed by the owner on 2026-11-07, with PPPoE on the router (the bench covers
   openwrt-ax3200 submits the backport to `openwrt-25.12` (decided 2026-11-28). Drop the patches when the
   netifd of the build has the six commits (`1595cd7b25` first) and check a PPPoE `sysupgrade` on the bench;
   until then the bench checks the PADT on `/etc/init.d/network stop`.
-- **25.12.7 (Linux 6.12.113 or newer; `openwrt-25.12` has 6.12.116 since 2026-11-10).** Merge the tag
+- **25.12.7 (Linux 6.12.113 or newer; `openwrt-25.12` has 6.12.118 since 2026-11-22).** Merge the tag
   ([UPGRADING.md section 2](UPGRADING.md#2-minor-release-eg-25126--25127)).
-  Drop the eleven cherry-picks taken ahead of 25.12.7 (`ca-certificates` `4a686570eb`, `musl`
-  `1684a761a3`, `dnsmasq` `514fad5218`, `libubox` `6c57f7cd04`, `uhttpd` `5c334c12e2` and
+  Drop the thirteen cherry-picks taken ahead of 25.12.7 (`ca-certificates` `4a686570eb`, `musl`
+  `1684a761a3`, `dnsmasq` `514fad5218`, `11548fa6eb` and `dfee17e0a4`, `libubox` `6c57f7cd04`, `uhttpd` `5c334c12e2` and
   `d4cb702258`, `wifi-scripts` `29bc851e50`, `4522c07608`, `e46e210884`, `2ab43560b1` and `a5349c0234`) and kernel patch
   `977` (Linux 6.12.113 already has them). Kernel patch `978`
   (`pskb_expand_head()`, net-next `c7d8bc3dd511`) stays until the kernel takes it. This build does not use the official kmods, so the kernel version does not have to match a

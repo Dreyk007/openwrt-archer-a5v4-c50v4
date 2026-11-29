@@ -373,7 +373,8 @@ Details: [RESEARCH.md](RESEARCH.md#9-kernel-hardening).
 * **libubox:** a read beyond a buffer in its JSON code.
 * **musl, CVE-2026-107891:** integer overflows in regular expressions.
 * **The root certificate "emSign ECC Root CA – G3"** is no longer trusted: it issued certificates with keys anyone can recover.
-* **dnsmasq:** large hosts files load in seconds instead of minutes.
+* **dnsmasq:** the security fixes of its author, among them memory errors in the processing of DNS and DHCPv6 and a leak that
+  made poisoning of the DNS cache easier. Large hosts files load in seconds instead of minutes.
 * **Linux kernel, CVE-2026-98432:** a TCP connection to the router with crafted IPv4 options could corrupt kernel memory. This needs
   two CPU cores, so on this router it is practically unreachable; the fix is two lines.
 * **No kernel panic when a packet comes back in a state the kernel does not expect** (reported with zapret and with L2TP): the

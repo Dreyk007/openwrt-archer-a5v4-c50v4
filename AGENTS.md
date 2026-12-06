@@ -195,7 +195,7 @@ Waiting upstream (update this list when one is merged or closed, and drop the fo
 | ppp, pppoe and flowtable backports (`target/linux/ramips/patches-6.12/979-*.patch` … `987-*.patch`, shared with openwrt-ax3200) | submitted by neither build: Linux mainline commits; drop each on a kernel that has its commit (`UPGRADING.md` 1.3) |
 | netifd: pppd ends its session when netifd stops (`package/network/config/netifd/patches/0001-*.patch` … `0006-*.patch`, shared with openwrt-ax3200) | submitted by openwrt-ax3200: a backport of six netifd commits of 2026-10 to `openwrt-25.12` (decided 2026-11-28) |
 | https-dns-proxy 2026.10.19 (`feeds-patches/packages/0004-*.patch`, shared with openwrt-ax3200) | submitted by neither build: fixed in the package's repository (`63c49b4`); drop it with the package version that has it |
-| GCC 15.3.0 (three commits of OpenWrt main, shared with openwrt-ax3200) | submitted by neither build: in OpenWrt main, not in `openwrt-25.12`; drop on a series with GCC 15.3.0 or newer (`UPGRADING.md` 1.3) |
+| GCC 15.3.0 (five commits of OpenWrt main; the first three shared with openwrt-ax3200, the two ext-dce fixes only here) | submitted by neither build: in OpenWrt main, not in `openwrt-25.12`; drop on a series whose GCC has the ext-dce fixes (15.3.0 with `001` and `004`, or 15.4.0; `UPGRADING.md` 1.3) |
 | Default Wi-Fi settings at build time (`PACKAGE_MAC80211_*`, `77_wireless`; shared with openwrt-ax3200) | not submitted: a feature of the tree openwrt-ax3200 is based on (`UPGRADING.md` 1.3) |
 
 ## Working with the owner

@@ -17,6 +17,9 @@ Record the setup, the numbers and the decision of each in [RESEARCH.md](RESEARCH
 needs (travelmate tests with the WISP step). The image
 never exceeds 7616 KiB; the reference build matched the official image (RESEARCH.md, *Method and
 sources*).
+- **The ext-dce fixes of GCC 15.3.0** (taken 2026-12-03): the next build rebuilds the toolchain and every
+  program. Record the sizes of the image, `root.squashfs` and the kernel against the r4 candidate
+  (`9c723be6ca`) and run the bench before the router.
 - **Sizes of the open decisions:** busybox applets one by one (a list with sizes is in RESEARCH.md
   section 2).
 - **Kernel modules:** `build.sh` stops when the kernel does not export a symbol that a module of the
@@ -350,8 +353,9 @@ Each patch the fork carries gets an item here: what it waits for, and when to dr
   properties `mediatek,{rx,tx}-delay-{us,frames}`; the Archer C50 v4 opts in in its DTS, in a
   separate commit; the value is kept over a DMA reset; and it has extack messages. The interrupt
   handler fix is the same in both. Take that one if 25.12 gets a backport first.
-- **GCC 15.3.0** (three commits of OpenWrt main, [UPGRADING.md section 1.1](UPGRADING.md#11-this-builds-commits)):
-  drop them once the series builds 15.3.0 or newer by default.
+- **GCC 15.3.0** (five commits of OpenWrt main: 15.3.0 and, since 2026-12-03, two fixes of its ext-dce pass;
+  [UPGRADING.md section 1.1](UPGRADING.md#11-this-builds-commits)): drop them once the series builds by default a
+  GCC that has the fixes (15.3.0 with patches `001` and `004`, or 15.4.0).
 - **The ppp, pppoe and flowtable backports** (`target/linux/ramips/patches-6.12/979`–`987`,
   [UPGRADING.md 1.3](UPGRADING.md#13-patches-shared-with-openwrt-ax3200)): each patch names its upstream
   commit; drop it on a kernel that has that commit, and `984` together with `650` on `55a5d8fca836`.
@@ -473,3 +477,13 @@ Postponed by the owner on 2026-11-07, with PPPoE on the router (the bench covers
   (main `e8e130a85f50`) and the `set_bss_order()` fix (main PR #26635), and wifi-scripts'
   `acs_exclude_dfs` at 160/320 MHz. Drop what it has; the netifd backport stays until
   `openwrt-25.12` has it ([When upstream merges](#when-upstream-merges)).
+- **DHCP does not announce the NTP server of the router** (found on the router on 2026-12-01).
+  `99-a5v4-defaults` turns the LAN NTP server on (`system.ntp.enable_server='1'`), but OpenWrt's
+  dnsmasq does not send DHCP option 42 by itself, so no client learns of the server. Add
+  `dhcp.lan.dhcp_option='42,0.0.0.0'` (dnsmasq puts the router's address for `0.0.0.0`) with a marker
+  of its own (`a5v4.defaults.ntp_dhcp`), so that configurations of earlier releases get it too, and
+  not when the list already has an option 42 (the test router has it, set by hand on 2026-12-01).
+  dnsmasq sends the option only to clients that ask for it: Linux clients do, Android, iOS and
+  Windows do not and keep their own servers. No cost in flash or RAM. On the bench: option 42 in
+  the reply to a client that asks for it (`udhcpc -O ntpsrv`) and an NTP answer from the LAN address
+  of the router. Then the NTP lines of both READMEs and the `99-a5v4-defaults` row of [UPGRADING.md 1.1](UPGRADING.md#11-this-builds-commits).

@@ -369,6 +369,13 @@ Each patch the fork carries gets an item here: what it waits for, and when to dr
   openwrt-ax3200): drop it when wifi-scripts has it. It changes nothing at 80 MHz.
 - **https-dns-proxy 2026.10.19** (`feeds-patches/packages/0004-*.patch`): drop it once the packages
   feed of the build has 2026.10.19 or newer; check the WAN outage on the QEMU bench.
+- **https-dns-proxy keeps the DoH servers across a reboot** (`feeds-patches/packages/0005-*.patch`,
+  from openwrt-ax3200, submitted by it as
+  [mossdef-org/https-dns-proxy#16](https://github.com/mossdef-org/https-dns-proxy/pull/16)): drop it once
+  the feed of the build has the fix. Check on the router that no lookup reaches the ISP's DNS after a reboot.
+- **The busybox fixes** (`package/utils/busybox/patches/010`–`017`, `101`, from OpenWrt main `7685ee42dc`
+  for 1.38.0; `014` and `015` adapted to 1.37.0): drop them when the busybox of the build has them
+  (1.38.0 with these patches, or a backport to `openwrt-25.12`), and refresh `201` and `530` again.
 - **ppp 2.5.5 and the two ppp fixes** (`package/network/services/ppp/`, from OpenWrt main and not in
   `openwrt-25.12`): check the next tag for 2.5.5, `d6934586b6` (`reqprefix`/`ip6table` quoting) and
   the `<iface>_6` fix, and drop what it has.
@@ -460,11 +467,11 @@ Postponed by the owner on 2026-11-07, with PPPoE on the router (the bench covers
   openwrt-ax3200 submits the backport to `openwrt-25.12` (decided 2026-11-28). Drop the patches when the
   netifd of the build has the six commits (`1595cd7b25` first) and check a PPPoE `sysupgrade` on the bench;
   until then the bench checks the PADT on `/etc/init.d/network stop`.
-- **25.12.7 (Linux 6.12.113 or newer; `openwrt-25.12` has 6.12.118 since 2026-11-22).** Merge the tag
+- **25.12.7 (Linux 6.12.113 or newer; `openwrt-25.12` has 6.12.120 since 2026-12-05).** Merge the tag
   ([UPGRADING.md section 2](UPGRADING.md#2-minor-release-eg-25126--25127)).
-  Drop the thirteen cherry-picks taken ahead of 25.12.7 (`ca-certificates` `4a686570eb`, `musl`
+  Drop the fourteen cherry-picks taken ahead of 25.12.7 (`ca-certificates` `4a686570eb`, `musl`
   `1684a761a3`, `dnsmasq` `514fad5218`, `11548fa6eb` and `dfee17e0a4`, `libubox` `6c57f7cd04`, `uhttpd` `5c334c12e2` and
-  `d4cb702258`, `wifi-scripts` `29bc851e50`, `4522c07608`, `e46e210884`, `2ab43560b1` and `a5349c0234`) and kernel patch
+  `d4cb702258`, `wifi-scripts` `29bc851e50`, `4522c07608`, `e46e210884`, `2ab43560b1` and `a5349c0234`, `mbedtls` `fed79f986e`) and kernel patch
   `977` (Linux 6.12.113 already has them). Kernel patch `978`
   (`pskb_expand_head()`, net-next `c7d8bc3dd511`) stays until the kernel takes it. This build does not use the official kmods, so the kernel version does not have to match a
   release; still, merge release tags, and cherry-pick single fixes of `openwrt-25.12` in between.
@@ -474,8 +481,11 @@ Postponed by the owner on 2026-11-07, with PPPoE on the router (the bench covers
   offload checks, then the update page (its rpcd plugin is ucode), LuCI and Wi-Fi on the router.
   Check the new tag for what this build took ahead of it: ppp 2.5.5 with the quoting and `<iface>_6`
   fixes (main `dd72c4c198`, `d6934586b6`; not in `openwrt-25.12` on 2026-11-29), hostapd `923`
-  (main `e8e130a85f50`) and the `set_bss_order()` fix (main PR #26635), and wifi-scripts'
-  `acs_exclude_dfs` at 160/320 MHz. Drop what it has; the netifd backport stays until
+  (main `e8e130a85f50`) and the `set_bss_order()` fix (main PR #26635; in `openwrt-25.12` since 2026-12-06,
+  `3c6af93e2b`), and wifi-scripts' `acs_exclude_dfs` at 160/320 MHz. Kernel patch `981` (`e7b01bc0202a`) is in
+  `openwrt-25.12` as `625-v7.4-pppoe-wait-for-rcu-readers-before-reusing-a-socket.patch` since 2026-12-05 (`b945499b4f`):
+  drop `981`, and check `984`, since that commit also moved three hunks of `650`. The busybox fixes stay (25.12 keeps
+  1.37.0 without them). Drop what it has; the netifd backport stays until
   `openwrt-25.12` has it ([When upstream merges](#when-upstream-merges)).
 - **DHCP does not announce the NTP server of the router** (found on the router on 2026-12-01).
   `99-a5v4-defaults` turns the LAN NTP server on (`system.ntp.enable_server='1'`), but OpenWrt's

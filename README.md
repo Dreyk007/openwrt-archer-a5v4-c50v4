@@ -375,6 +375,13 @@ Details: [RESEARCH.md](RESEARCH.md#9-kernel-hardening).
 * **The root certificate "emSign ECC Root CA – G3"** is no longer trusted: it issued certificates with keys anyone can recover.
 * **dnsmasq:** the security fixes of its author, among them memory errors in the processing of DNS and DHCPv6 and a leak that
   made poisoning of the DNS cache easier. Large hosts files load in seconds instead of minutes.
+* **mbedtls,** the TLS library of the encrypted DNS: security fixes of TLS 1.2 and 1.3, among them a client that accepted the
+  version of TLS 1.3 in an answer of TLS 1.2, and resources lost when a connection fails.
+* **The DHCP client of the WAN** (busybox): a short DHCP packet from the ISP's network could crash it (CVE-2026-88833). The same
+  update fixes reads past the end of a buffer in `nslookup` and `awk`, and `tar` no longer creates a link through a symbolic link
+  that points out of the folder it unpacks into (CVE-2026-108119).
+* **No DNS of the ISP after a reboot:** until the encrypted DNS was up, the router sent every lookup of the first seconds after a
+  reboot to the ISP's DNS servers. Now it keeps the encrypted DNS settings across the reboot, as it already did across a power cut.
 * **Linux kernel, CVE-2026-98432:** a TCP connection to the router with crafted IPv4 options could corrupt kernel memory. This needs
   two CPU cores, so on this router it is practically unreachable; the fix is two lines.
 * **No kernel panic when a packet comes back in a state the kernel does not expect** (reported with zapret and with L2TP): the

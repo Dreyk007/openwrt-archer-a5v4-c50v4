@@ -7,15 +7,16 @@ Subject: [PATCH] wifi: mt76: mt76x02: skip TX status poll on unrequested
 mt76x02_tx_complete_skb() calls mt76x02_mac_poll_tx_status() for every
 completed frame carrying a TXWI, performing at least two PCIe MMIO reads
 (MT_TX_STAT_FIFO_EXT and MT_TX_STAT_FIFO, ~2.7 us total) per frame even
-when the frame never requested TX status or already received it.
+when the frame never requested TX status.
 
 Add bit 2 (MT76X02_TX_OPT_SKIP_COMPLETE_STAT, 4) to tx_opt, on by
 default, read with READ_ONCE() in mt76x02_tx_complete_skb(). When set,
-status polling is skipped if !mt76_is_skb_pktid(txwi->pktid) or
-(cb->flags & MT_TX_CB_TXS_DONE).
+status polling is skipped if !mt76_is_skb_pktid(txwi->pktid). The
+packet ID does not change once the frame is queued, so the check reads
+none of the skb flags that the TX status path updates under its lock.
 
-Frames that actually await TX status (an active software packet ID with
-MT_TX_CB_TXS_DONE unset) still trigger immediate polling, preserving
+Frames that requested a TX status (an active software packet ID) still
+trigger immediate polling, preserving
 status delivery latency; ordinary rate-control hardware statuses continue
 to arrive via MT_INT_TX_STAT and the TX worker.
 
@@ -30,14 +31,19 @@ and all 8 switches finishing in 1.83-2.02 s.
 
 Writing 0 to the mt76x02_lib module parameter tx_opt restores the stock
 behaviour.
+
+This follows v2 of openwrt/mt76#1194. The measurements above ran the
+first version, which also skipped frames whose status had already
+arrived; that never happened in them (the polls at completion equalled
+the status requests).
 ---
  mt76x02.h      |  4 +++-
- mt76x02_mac.c  | 15 +++++++++++++--
+ mt76x02_mac.c  | 12 ++++++++++--
  mt76x02_mmio.c |  2 +-
- 3 files changed, 17 insertions(+), 4 deletions(-)
+ 3 files changed, 14 insertions(+), 4 deletions(-)
 
 diff --git a/mt76x02.h b/mt76x02.h
-index 5e69f8d9..17486de7 100644
+index 5e69f8d..17486de 100644
 --- a/mt76x02.h
 +++ b/mt76x02.h
 @@ -151,8 +151,10 @@ struct mt76x02_dev {
@@ -53,7 +59,7 @@ index 5e69f8d9..17486de7 100644
  extern unsigned int tx_opt;
  extern struct ieee80211_rate mt76x02_rates[12];
 diff --git a/mt76x02_mac.c b/mt76x02_mac.c
-index 457767bb..a42af2d7 100644
+index 457767b..bac6f8a 100644
 --- a/mt76x02_mac.c
 +++ b/mt76x02_mac.c
 @@ -938,6 +938,7 @@ void mt76x02_tx_complete_skb(struct mt76_dev *mdev, struct mt76_queue_entry *e)
@@ -64,7 +70,7 @@ index 457767bb..a42af2d7 100644
  	u8 *txwi_ptr;
  
  	if (!e->txwi) {
-@@ -945,10 +946,20 @@ void mt76x02_tx_complete_skb(struct mt76_dev *mdev, struct mt76_queue_entry *e)
+@@ -945,10 +946,17 @@ void mt76x02_tx_complete_skb(struct mt76_dev *mdev, struct mt76_queue_entry *e)
  		return;
  	}
  
@@ -73,13 +79,10 @@ index 457767bb..a42af2d7 100644
  	txwi_ptr = mt76_get_txwi_ptr(mdev, e->txwi);
  	txwi = (struct mt76x02_txwi *)txwi_ptr;
 +
-+	if (READ_ONCE(tx_opt) & MT76X02_TX_OPT_SKIP_COMPLETE_STAT) {
-+		struct mt76_tx_cb *cb = mt76_tx_skb_cb(e->skb);
-+
-+		if (!mt76_is_skb_pktid(txwi->pktid) ||
-+		    (cb->flags & MT_TX_CB_TXS_DONE))
-+			poll = false;
-+	}
++	/* only a frame that requested its TX status needs it now */
++	if ((READ_ONCE(tx_opt) & MT76X02_TX_OPT_SKIP_COMPLETE_STAT) &&
++	    !mt76_is_skb_pktid(txwi->pktid))
++		poll = false;
 +
 +	if (poll)
 +		mt76x02_mac_poll_tx_status(dev, false);
@@ -88,7 +91,7 @@ index 457767bb..a42af2d7 100644
  
  	mt76_tx_complete_skb(mdev, e->wcid, e->skb);
 diff --git a/mt76x02_mmio.c b/mt76x02_mmio.c
-index c85c8db8..bb246b11 100644
+index c85c8db..bb246b1 100644
 --- a/mt76x02_mmio.c
 +++ b/mt76x02_mmio.c
 @@ -29,7 +29,7 @@ MODULE_PARM_DESC(delay_int,

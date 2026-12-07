@@ -3,35 +3,61 @@ From: Dreyk <dreyksmail@gmail.com>
 Date: Sun, 1 Nov 2026 20:50:05 +0200
 Subject: [PATCH] wifi: mt76: mt7603: let the dynamic sensitivity start from 0
 
-Since commit f7e9be89db59 ("mt76: mt7603: add upper limit for dynamic
-sensitivity minimum receive power") mt7603_false_cca_check() only raises
-the sensitivity while dev->sensitivity < -100 + dev->sensitivity_limit,
-i.e. below -72 dBm with the default limit of 28. The sensitivity starts
-at 0, which means "off", and 0 is not below -72, so the first step to
--92 never happens: the dynamic sensitivity of the 2.4 GHz radio stays
-off however many false CCA events the radio counts.
+Since 633348f2ca7e, sensitivity_limit defaults to 28, so the
+condition in mt7603_false_cca_check() requires the sensitivity to be
+below -72 dBm. The sensitivity starts at 0, the default gain, which is
+not below -72 dBm, so the first step to -92 dBm never happens.
 
-Treat 0 as the start, as the branch below it already does.
+Compare the default gain as -100 dBm, the bottom of the range, so that
+the first step happens. Now that the adjustment runs, keep it within
+its bounds as well: cap the RSSI margin at the limit, so that neither
+the first step nor a two-dB step goes above a limit under -92 dBm or
+an odd one, and select the default gain when the margin is below
+-100 dBm instead of storing it, as below -128 it does not fit the s8.
 
-Fixes: f7e9be89db59 ("mt76: mt7603: add upper limit for dynamic sensitivity minimum receive power")
+This is v2 of openwrt/mt76#1198; v1 changed only the condition and
+behaves the same with the default limit while the weakest station is
+at -113 dBm or above.
+
+Fixes: 633348f2ca7e ("mt76: mt7603: add upper limit for dynamic sensitivity minimum receive power")
+Suggested-by: Chen Minqiang <ptpt52@gmail.com>
 ---
- mt7603/mac.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ mt7603/mac.c | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
 
 diff --git a/mt7603/mac.c b/mt7603/mac.c
-index fa0bf9a..85de95c 100644
+index fa0bf9a..4cea15c 100644
 --- a/mt7603/mac.c
 +++ b/mt7603/mac.c
-@@ -1819,7 +1819,8 @@ mt7603_false_cca_check(struct mt7603_dev *dev)
+@@ -1788,6 +1788,7 @@ static void
+ mt7603_false_cca_check(struct mt7603_dev *dev)
+ {
+ 	int pd_cck, pd_ofdm, mdrdy_cck, mdrdy_ofdm;
++	int limit = -100 + dev->sensitivity_limit;
+ 	int false_cca;
+ 	int min_signal;
+ 	u32 val;
+@@ -1815,11 +1816,11 @@ mt7603_false_cca_check(struct mt7603_dev *dev)
+ 		goto out;
+ 	}
+ 
+-	min_signal -= 15;
++	min_signal = min(min_signal - 15, limit);
  
  	false_cca = dev->false_cca_ofdm + dev->false_cca_cck;
- 	if (false_cca > 600 &&
+-	if (false_cca > 600 &&
 -	    dev->sensitivity < -100 + dev->sensitivity_limit) {
-+	    (!dev->sensitivity ||
-+	     dev->sensitivity < -100 + dev->sensitivity_limit)) {
++	/* 0 is the default gain, below the first step to -92 dBm */
++	if (false_cca > 600 && (dev->sensitivity ?: -100) < limit) {
  		if (!dev->sensitivity)
  			dev->sensitivity = -92;
  		else
--- 
-2.53.0
-
+@@ -1835,7 +1836,7 @@ mt7603_false_cca_check(struct mt7603_dev *dev)
+ 	}
+ 
+ 	if (dev->sensitivity && dev->sensitivity > min_signal) {
+-		dev->sensitivity = min_signal;
++		dev->sensitivity = min_signal < -100 ? 0 : min_signal;
+ 		dev->last_cca_adj = jiffies;
+ 	}
+ 

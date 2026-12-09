@@ -19,9 +19,9 @@
 # answers that point there), and OpenWrt never forwards the special-use domains of RFC 6761
 # (.test, .local, …; /usr/share/dnsmasq/rfc6761.conf). The ISP's DNS answers NXDOMAIN for the rest.
 #
-# A check that needs what the image does not carry (WireGuard, an NTP server switched on) is
-# skipped with the reason. What QEMU cannot show: speed (TCG emulation), the radios
-# (mac80211_hwsim instead), the switch and the flash layout of the router.
+# A check that needs what the image does not carry (WireGuard, an NTP server switched on and
+# announced over DHCP) is skipped with the reason. What QEMU cannot show: speed (TCG emulation),
+# the radios (mac80211_hwsim instead), the switch and the flash layout of the router.
 # Results: tmp/qemu-bench/results.txt; console.log has the serial console of the router.
 
 set -euo pipefail
@@ -353,6 +353,20 @@ t_gro_on_by_section() {
 
 # --- LAN services
 t_lan_dhcp() { nsx lan udhcpc -i eth0 -n -q -f -t 5 -x hostname:benchclient -s /bin/true; }
+# The NTP server announced over DHCP (option 42): a client that asks for it (udhcpc -O ntpsrv)
+# gets the router's LAN address, which the script of udhcpc sees as $ntpsrv.
+t_lan_ntp_dhcp() {
+    cat > "$W/udhcpc-ntp.sh" <<EOF
+#!/bin/sh
+case "\$1" in
+    bound|renew) printf '%s\n' "ntpsrv=\${ntpsrv:-}" > "$W/udhcpc-ntp.out" ;;
+esac
+EOF
+    chmod +x "$W/udhcpc-ntp.sh"
+    rm -f "$W/udhcpc-ntp.out"
+    nsx lan udhcpc -i eth0 -n -q -f -t 5 -O ntpsrv -x hostname:benchclient -s "$W/udhcpc-ntp.sh" || return 1
+    grep -qx 'ntpsrv=192.168.1.1' "$W/udhcpc-ntp.out" || { cat "$W/udhcpc-ntp.out" 2>/dev/null; return 1; }
+}
 t_dns_router_name() { nsx lan dig +short +time=3 +tries=2 "$(r 'uci get system.@system[0].hostname').lan" @192.168.1.1 | grep -qx 192.168.1.1; }
 t_dns_dhcp_client() { nsx lan dig +short +time=3 +tries=2 benchclient.lan @192.168.1.1 | grep -q '^192\.168\.1\.'; }
 # DNS of the internet: dnsmasq asks the WAN's DNS (with https-dns-proxy in the image, after
@@ -478,10 +492,10 @@ reject_rule() { # $1 = add or delete
         r "uci -q delete firewall.benchreject; uci commit firewall; fw4 -q reload" >/dev/null
     fi
 }
-# The defaults of 99-a5v4-defaults: flow offloading, the NTP server, the WAN zone dropping, no IPv6
-# rules, the marker
+# The defaults of 99-a5v4-defaults: flow offloading, the NTP server and its DHCP option 42, the
+# WAN zone dropping, no IPv6 rules, the markers
 t_first_boot_defaults() {
-    local fw
+    local fw opt
     fw="$(r 'uci show firewall; uci -q get system.ntp.enable_server; uci -q get a5v4.defaults.applied')"
     echo "$fw" | grep -qxF "firewall.@defaults[0].flow_offloading='1'" || { echo "no flow offloading"; return 1; }
     echo "$fw" | grep -qxF "firewall.@defaults[0].drop_invalid='1'" || { echo "invalid packets not dropped"; return 1; }
@@ -497,6 +511,10 @@ t_first_boot_defaults() {
     echo "$fw" | grep -qxF "firewall.@defaults[0].input='DROP'" || { echo "default input does not drop"; return 1; }
     echo "$fw" | grep -qxF "firewall.@defaults[0].forward='DROP'" || { echo "default forward does not drop"; return 1; }
     [ "$(echo "$fw" | tail -n 2 | tr '\n' ' ')" = "1 1 " ] || { echo "NTP server or marker missing"; return 1; }
+    opt="$(r 'uci -q get dhcp.lan.dhcp_option')"
+    [ "$(echo "$opt" | tr ' ' '\n' | grep -c '^42,')" = 1 ] || { echo "no single DHCP option 42: '$opt'"; return 1; }
+    echo "$opt" | tr ' ' '\n' | grep -qx '42,0\.0\.0\.0' || { echo "DHCP option 42 is not 42,0.0.0.0: '$opt'"; return 1; }
+    [ "$(r 'uci -q get a5v4.defaults.ntp_dhcp')" = 1 ] || { echo "no ntp_dhcp marker"; return 1; }
 }
 # IPv6 in the LAN: odhcpd announces the ULA prefix of the router, the LAN client takes an address
 # by SLAAC and reaches the router over IPv6
@@ -1143,7 +1161,7 @@ check "LAN card is eth0" t_lan_is_eth0
 check "no unknown kernel symbols" t_no_unknown_symbols
 check "first-boot scripts done" t_uci_defaults_done
 if r '[ -f /rom/etc/uci-defaults/99-a5v4-defaults ]'; then
-    check "first-boot defaults (offload, NTP server, WAN drops, SSH on the LAN)" t_first_boot_defaults
+    check "first-boot defaults (offload, NTP server + DHCP option 42, WAN drops, SSH on the LAN)" t_first_boot_defaults
 else
     skip "first-boot defaults" "the image has no 99-a5v4-defaults"
 fi
@@ -1185,6 +1203,11 @@ fi
 
 section "LAN services"
 check "DHCP lease on the LAN" t_lan_dhcp
+if r 'uci -q get dhcp.lan.dhcp_option' | grep -qE '(^|[[:space:]])(tag:[^,]*,)*(42|option:ntp-server),'; then
+    check "DHCP option 42: a client that asks for NTP gets the router" t_lan_ntp_dhcp
+else
+    skip "DHCP option 42: a client that asks for NTP gets the router" "dhcp.lan.dhcp_option of this image announces no NTP server"
+fi
 check "DNS: the router's name" t_dns_router_name
 check "DNS: the name of a DHCP client" t_dns_dhcp_client
 if r '[ -x /etc/init.d/https-dns-proxy ]'; then

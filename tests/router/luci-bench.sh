@@ -2,7 +2,7 @@
 # Server-side timing of LuCI on the router: the HTML of the Overview page, the ubus calls of the
 # Overview, Wireless and Firewall pages, each page's calls in one JSON-RPC batch as LuCI sends them,
 # and one static script. With luci-app-fwupdate in the image, the Overview batch includes its
-# notice call, which is also timed alone. For the A/B of the build profiles (TODO.md); the
+# notice call, which is also timed alone. For the A/B of the build profiles; the
 # numbers include uhttpd, ubusd, rpcd and its ucode plugins, not the browser or the network.
 #
 # Runs on the router itself (curl is in the image):

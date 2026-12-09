@@ -2,14 +2,17 @@
 
 Guidance for AI coding agents (and people) working on this repository.
 
-**Read the documentation first:** `README.md` and `README.ru.md` (for users), `UPGRADING.md` (every file this fork adds or changes, and how it is ported to a new
-OpenWrt release), `RESEARCH.md` (the measurements and source checks behind the defaults; each
-section ends with its decision, so do not propose a rejected option again without new data) and
-`TODO.md` (what is still to be checked and measured, open
-decisions, patches to drop once upstream has the fix, deferred candidates). `BUILDING.md` and
-`BUILDING.ru.md` describe the build for people who build the firmware themselves. OpenWrt's own
-`.github/llm-review-rules.md` applies to patches. This file only adds what those documents do not
-cover.
+**Documentation, read by topic:**
+- `README.md`, `README.ru.md`: what the build does, for users; `BUILDING.md`, `BUILDING.ru.md`:
+  building and releasing, for people who build the firmware themselves.
+- `UPGRADING.md`: every file the fork adds or changes (1.1), what waits upstream and when to drop
+  the fork's copy (1.2), moving to a new OpenWrt release (2, 3), the budget and the checks on the
+  router (appendices B, C).
+- `RESEARCH.md`: the measurements and source checks behind the defaults, a section per topic, each
+  ending with its decision. Do not propose a rejected option again without new data.
+
+OpenWrt's own `.github/llm-review-rules.md` applies to patches. This file only adds what those
+documents do not cover.
 
 The build follows [openwrt-ax3200](https://github.com/Dreyk007/openwrt-ax3200), a sibling build for
 the Xiaomi AX3200: the same structure of the documentation and the same way of working. Its
@@ -30,10 +33,11 @@ core, no hardware NAT and no package manager in the image.
   and authorised Wi-Fi clients are trusted. Judge protections and their removal by it
   (`RESEARCH.md` section 9).
 - **Keep the documentation of the fork complete:** a new file or an edit of an upstream file goes
-  into the table in `UPGRADING.md` section 1.1, a new assumption about upstream into the
-  checklist in section 3.6.
+  into the table in `UPGRADING.md` section 1.1, a change sent upstream or carried until upstream
+  has it into section 1.2, a new assumption about upstream into the checklist in section 3.6.
 - **The owner's devices:** flashing, rebooting or changing the configuration of the owner's
-  router needs the owner's explicit OK for that step. Before the first flash of a unit, its full
+  router needs the owner's explicit OK for each step. Say what the step does (reboot, minutes
+  without network) before asking. Before the first flash of a unit, its full
   flash dump must exist: every partition of [RESEARCH.md section 1](RESEARCH.md#1-hardware-flash-layout-and-installation)
   (`cat /dev/mtdN` on OpenWrt, a programmer on the stock firmware).
 - **No secrets in the repository:** addresses, user names and keys of the owner's machines and
@@ -49,25 +53,23 @@ core, no hardware NAT and no package manager in the image.
   background and check its log.
 - **QEMU first.** Every image is tested on the QEMU bench before it goes to the router:
   `docker/run.sh ./build.sh --qemu --ccache`, then `docker/run.sh --bench tests/qemu/bench.sh`
-  (malta/le with the same `mipsel_24kc` programs, `-cpu 24KEc -m 64`; `--official` boots the
+  (malta/le with the same `mipsel_24kc` programs, `-cpu 24KEc -m 64`). `--official` boots the
   official malta image, `--shell` leaves a shell on the LAN side, `--hook <file>` runs a bash
-  snippet with the bench's helpers instead of the tests, for debugging; it can also use `con`,
-  the serial console of the router). If the router stops answering after the iperf3 load of
-  the flow offloading checks, `tmp/qemu-bench/silent-<check>.txt` holds its program counter and
-  its state from the serial console. A new feature gets its
-  check in the bench. QEMU cannot show speed (TCG
-  emulation), the radios, the switch or the flash layout; those are tested on the router. The
-  checks are listed in `TODO.md`. Nor the order of the boot for `eth0`: on malta it comes from a
-  module (`pcnet32`) after procd starts, on the router from a built-in driver before, so a hotplug
-  script for `eth0` runs on the bench and never on the router; set such things from an init script.
-- On QEMU's malta the first `-nic` is the onboard card (PCI slot `0x0b`) and becomes `eth0`; the
-  bench passes the LAN card first. The WAN card sits in slot `0x14` (IRQ 10): two cards on one IRQ
-  stop getting interrupts under load (`RESEARCH.md`, Method and sources). The `--qemu` and router builds share one tree: `build.sh`
-  rewrites `.config` from the seed every time.
-- They also share `staging_dir/target-mipsel_24kc_musl`, so the mac80211 headers come from the last
+  snippet with the bench's helpers instead of the tests (`con` reaches the router's serial
+  console). A new feature gets its check in the bench. If the router stops answering after an
+  iperf3 load, `tmp/qemu-bench/silent-<check>.txt` holds its program counter and its state.
+- QEMU cannot show speed (TCG emulation), the radios, the switch or the flash layout; those are
+  tested on the router. Nor the order of the boot for `eth0`: on malta it comes from a module
+  (`pcnet32`) after procd starts, on the router from a built-in driver before, so a hotplug script
+  for `eth0` runs on the bench and never on the router; set such things from an init script.
+- On malta the first `-nic` is the onboard card (PCI slot `0x0b`, IRQ 11) and becomes `eth0`, so
+  the bench passes the LAN card first. The WAN card sits in slot `0x14` (IRQ 10): two cards on one
+  IRQ stop getting interrupts under load (`RESEARCH.md`, Method and sources).
+- The `--qemu` and router builds share one tree: `build.sh` rewrites `.config` from the seed every
+  time. They also share `staging_dir/target-mipsel_24kc_musl`, so the mac80211 headers come from the last
   build. A router build whose debugfs setting differs from the last build's (`--dev` after a QEMU or
   release build, or the reverse) compiles mt76 against the wrong `struct` layout, and the radios do
-  not probe (`-ENOMEM`; the debug image T1-b, 2026-11-07). Before a router build, check that
+  not probe (`-ENOMEM`, seen 2026-11-07). Before a router build, check that
   `CPTCFG_MAC80211_DEBUGFS` in
   `staging_dir/target-mipsel_24kc_musl/usr/include/mac80211-backport/backport/autoconf.h` is defined
   for `--dev` and absent otherwise; if it is not, remove
@@ -182,32 +184,11 @@ openwrt-ax3200, and so should any other: a JS view, an rpcd ucode plugin in
   stable-branch backport (`[25.12]`) follows the merge in main and carries
   `(cherry picked from commit …)`.
 
-Waiting upstream (update this list when one is merged or closed, and drop the fork's copy as
-`TODO.md` describes):
-
-| Change in this fork | Submitted as |
-|---|---|
-| mt7603: let the dynamic sensitivity start from 0 (own fix, `RESEARCH.md` sections 6 and 12) | [openwrt/mt76#1198](https://github.com/openwrt/mt76/pull/1198), opened 2026-11-28; v2 on 2026-12-07, with the bounds of Chen Minqiang's version |
-| ramips: rt3050-esw: keep the WAN port disabled until it is configured (`RESEARCH.md` section 1) | not submitted: commented in openwrt/openwrt#25123 on 2026-11-23; the DSA driver of the MT7628 switch removes the leak, so no own pull request (`TODO.md`, When upstream merges) |
-| https-dns-proxy: keep the backup of an empty dnsmasq server list (`feeds-patches/packages/0001-*.patch`, `RESEARCH.md` section 14; shared with openwrt-ax3200) | closed on 2026-11-26 in favour of [mossdef-org/https-dns-proxy#13](https://github.com/mossdef-org/https-dns-proxy/pull/13) (the same fix in the package's upstream; was [openwrt/packages#31416](https://github.com/openwrt/packages/pull/31416)) |
-| luci-mod-network: a DFS checkbox for automatic channel selection (`feeds-patches/luci/0001-*.patch`, the upstream commit since 2026-11-26; `RESEARCH.md` section 19; shared with openwrt-ax3200) | [openwrt/luci#9295](https://github.com/openwrt/luci/pull/9295), merged into master 2026-11-23 (`8cbf099781`) and into `openwrt-25.12` 2026-11-26 (`0ffd555907`) |
-| xl2tpd: build with GCC 15 (`feeds-patches/packages/0002-*.patch`, shared with openwrt-ax3200) | fixed in master by others: [openwrt/packages#31377](https://github.com/openwrt/packages/pull/31377) (1.3.20, merged 2026-11-21); not in `openwrt-25.12` |
-| ramips: ethernet: ralink: delay interrupt, set by `ethtool -C` (`RESEARCH.md` section 12) | [openwrt/openwrt#26995](https://github.com/openwrt/openwrt/pull/26995), opened 2026-11-28 (from the branch `pr/ralink-eth-delay-int` of `Dreyk007/openwrt-ax3200`, the account's fork of openwrt) |
-| mt76x02: fewer register reads in the 5 GHz TX path (`0328`–`0331`, `RESEARCH.md` section 12) | `0328` as [openwrt/mt76#1193](https://github.com/openwrt/mt76/pull/1193) and `0329`–`0331` as [openwrt/mt76#1194](https://github.com/openwrt/mt76/pull/1194), both opened 2026-11-26; #1194 v2 on 2026-12-07 (`0330` by the packet ID alone) |
-| mt76: a fresh survey of the operating channel at a scan (`0334`, `RESEARCH.md` section 19; shared with openwrt-ax3200) | [openwrt/mt76#1191](https://github.com/openwrt/mt76/pull/1191), opened 2026-11-23 |
-| net/skbuff: no `BUG()` on bad arguments to `pskb_expand_head()` (`target/linux/ramips/patches-6.12/978-*.patch`, shared with openwrt-ax3200) | submitted by neither build: net-next `c7d8bc3dd511`, not marked for stable; drop it on a kernel that has it (`UPGRADING.md` 1.3) |
-| ppp, pppoe and flowtable backports (`target/linux/ramips/patches-6.12/979-*.patch` … `987-*.patch`, shared with openwrt-ax3200) | submitted by neither build: Linux mainline commits; drop each on a kernel that has its commit (`UPGRADING.md` 1.3) |
-| netifd: pppd ends its session when netifd stops (`package/network/config/netifd/patches/0001-*.patch` … `0006-*.patch`, shared with openwrt-ax3200) | submitted by openwrt-ax3200: a backport of six netifd commits of 2026-10 to `openwrt-25.12` (decided 2026-11-28) |
-| https-dns-proxy 2026.10.19 (`feeds-patches/packages/0004-*.patch`, shared with openwrt-ax3200) | submitted by neither build: fixed in the package's repository (`63c49b4`); drop it with the package version that has it |
-| https-dns-proxy: keep the DoH servers of dnsmasq across a reboot (`feeds-patches/packages/0005-*.patch`, shared with openwrt-ax3200) | submitted by openwrt-ax3200: [mossdef-org/https-dns-proxy#16](https://github.com/mossdef-org/https-dns-proxy/pull/16), opened 2026-12-07 |
-| busybox: udhcpc, nslookup, tar and awk fixes (`package/utils/busybox/patches/010-*.patch` … `017-*.patch`, `101-*.patch`) | submitted by neither build: OpenWrt main `7685ee42dc` (PR #27191, busybox 1.38.0); not in `openwrt-25.12` |
-| GCC 15.3.0 (five commits of OpenWrt main; the first three shared with openwrt-ax3200, the two ext-dce fixes only here) | submitted by neither build: in OpenWrt main, not in `openwrt-25.12`; drop on a series whose GCC has the ext-dce fixes (15.3.0 with `001` and `004`, or 15.4.0; `UPGRADING.md` 1.3) |
-| Default Wi-Fi settings at build time (`PACKAGE_MAC80211_*`, `77_wireless`; shared with openwrt-ax3200) | not submitted: a feature of the tree openwrt-ax3200 is based on (`UPGRADING.md` 1.3) |
+Changes waiting upstream, and when to drop the fork's copy: `UPGRADING.md` section 1.2. Update it
+when a status changes.
 
 ## Working with the owner
 
 - Plan larger features first and get the plan approved.
-- Tests on the owner's devices go step by step, each with the owner's consent; say what a step
-  does (reboot, minutes without network) before asking.
 - Report what actually happened, including failed steps and results that contradict an earlier
   conclusion.

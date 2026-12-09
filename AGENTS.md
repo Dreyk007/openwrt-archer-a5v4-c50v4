@@ -185,7 +185,8 @@ openwrt-ax3200, and so should any other: a JS view, an rpcd ucode plugin in
   `(cherry picked from commit …)`.
 
 Changes waiting upstream, and when to drop the fork's copy: `UPGRADING.md` section 1.2. Update it
-when a status changes.
+when a status changes. The README section *Sent Upstream* says only what was sent and where: no
+review or waiting statuses, only a note once a change is merged.
 
 ## Working with the owner
 

@@ -38,7 +38,7 @@ Archer A5 v4** (also v4.2 and v4.20) **and Archer C50 v4**, one device with one 
 
 **Contents:** [Highlights](#highlights) · [Installation](#installation) · [Key changes](#key-changes) ·
 [What the build leaves out](#what-the-build-leaves-out) · [Flash and RAM](#flash-and-ram) · [Firmware updates](#firmware-updates) · [Setting up](#setting-up) ·
-[Pre-installed packages](#pre-installed-packages) · [Building](BUILDING.md) ·
+[Pre-installed packages](#pre-installed-packages) · [Sent upstream](#sent-upstream) · [Building](BUILDING.md) ·
 [Research and measurements](RESEARCH.md)
 
 ---
@@ -562,6 +562,41 @@ The router then asks the ISP's DNS again. Other DoH providers are set on the sam
 * **Watchdog:** `watchcat` with its LuCI page. It does nothing until a rule is added in *Services → Watchcat*: a reboot or a
   restart of an interface when pings fail for a set time, or a reboot on a schedule.
 * **Tools:** `curl`, and the busybox tools (`ip`, `ping`, `traceroute`, `nslookup`, `top`, `vi` and others).
+
+---
+
+## Sent Upstream
+
+Fixes that matter beyond this build go to the OpenWrt developers. Once one is in OpenWrt, the build switches to the upstream
+version.
+
+* **The adaptive sensitivity of the 2.4 GHz radio** ([section 4](#4-wi-fi)):
+  [openwrt/mt76#1198](https://github.com/openwrt/mt76/pull/1198). While the neighbouring networks were on, the channel counted as
+  busy a third less often with it.
+* **Fewer reads of the 5 GHz chip** ([section 4](#4-wi-fi)): [openwrt/mt76#1193](https://github.com/openwrt/mt76/pull/1193)
+  and [openwrt/mt76#1194](https://github.com/openwrt/mt76/pull/1194), up to 10 % more speed when the router's CPU is the limit.
+  X-WRT has taken most of them, and the sensitivity fix above, into its version of the driver.
+* **Automatic channel selection:** with `auto`, a restart weighed hours of traffic on the current channel against a short look
+  at the others, and could leave a good channel: [openwrt/mt76#1191](https://github.com/openwrt/mt76/pull/1191). The
+  **Exclude DFS channels** checkbox is in LuCI ([openwrt/luci#9295](https://github.com/openwrt/luci/pull/9295), in OpenWrt 25.12
+  since 2026-11-26), and the build carries that version.
+* **Interrupt moderation of the Ethernet port** ([section 5](#5-network-stack)):
+  [openwrt/openwrt#26995](https://github.com/openwrt/openwrt/pull/26995), a fifth less CPU per Mbit/s on the cable.
+* **Encrypted DNS** left the addresses of its proxies in the DNS settings after it was stopped or turned off. Our
+  [openwrt/packages#31416](https://github.com/openwrt/packages/pull/31416) was closed in favour of the same fix by another author,
+  sent to the package's repository ([mossdef-org/https-dns-proxy#13](https://github.com/mossdef-org/https-dns-proxy/pull/13)).
+* **IPTV through igmpproxy** forwarded no stream to the LAN with the package's default settings:
+  [openwrt/packages#31417](https://github.com/openwrt/packages/pull/31417). The image of this build has no IPTV.
+* **Tested for other authors:** a more precise signal strength of 2.4 GHz clients
+  ([openwrt/mt76#1136](https://github.com/openwrt/mt76/pull/1136), in this build) and a fix for routers whose PCIe has no MSI
+  interrupts, as here ([openwrt/mt76#1138](https://github.com/openwrt/mt76/pull/1138)). The LAN traffic that leaks through the
+  WAN port at boot goes away in OpenWrt when this switch moves to its newer driver (DSA), as the author of
+  [openwrt/openwrt#25123](https://github.com/openwrt/openwrt/pull/25123) answered; until then the build keeps its own fix.
+* **From the sibling build [openwrt-ax3200](https://github.com/Dreyk007/openwrt-ax3200), carried here too:** the PPPoE fix of
+  the kernel is in OpenWrt 25.12 ([openwrt/openwrt#26994](https://github.com/openwrt/openwrt/pull/26994)); the PPPoE session
+  closes before an update or a reboot ([openwrt/netifd#116](https://github.com/openwrt/netifd/pull/116)); after a reboot no DNS
+  queries go to the ISP until the encrypted DNS starts
+  ([mossdef-org/https-dns-proxy#16](https://github.com/mossdef-org/https-dns-proxy/pull/16)).
 
 ---
 

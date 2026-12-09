@@ -215,8 +215,11 @@ fi
 
 # ---------------------------------------------------------------------------------------------
 # The router: MT7628AN = MIPS 24KEc, 64 MiB. The first -nic is malta's onboard card (PCI slot
-# 0x0b) and becomes eth0 (LAN, the default of OpenWrt); the second sits in slot 0x12 and becomes
-# eth1 (seen in the console of the first run).
+# 0x0b, IRQ 11) and becomes eth0 (LAN, the default of OpenWrt). The WAN card sits in slot 0x14,
+# whose interrupt QEMU's malta routes to IRQ 10, and becomes eth1. In the next free slots it shares
+# IRQ 11 with the LAN card (0x12, 0x13) or gets none (0x11); with a shared IRQ the interrupt stops
+# arriving for good under iperf3 at the full rate, and both cards go silent (2026-12-09,
+# RESEARCH.md, Method and sources).
 
 LAN_MAC=52:54:00:a5:00:01
 WAN_MAC=52:54:00:a5:00:02
@@ -225,8 +228,11 @@ qemu-system-mipsel -M malta -cpu 24KEc -m "$MEM" \
     -kernel "$KERNEL" -append "root=/dev/sda rootfstype=squashfs rootwait console=ttyS0" \
     -drive file="$W/rootfs.img",format=raw,if=ide \
     -nic tap,ifname=tap-lan,script=no,downscript=no,model=pcnet,mac=$LAN_MAC \
-    -nic tap,ifname=tap-wan,script=no,downscript=no,model=pcnet,mac=$WAN_MAC \
-    -display none -monitor none -serial file:"$W/console.log" \
+    -netdev tap,id=wan,ifname=tap-wan,script=no,downscript=no \
+    -device pcnet,netdev=wan,mac=$WAN_MAC,addr=0x14 \
+    -display none \
+    -chardev socket,id=con,path="$W/console.sock",server=on,wait=off,logfile="$W/console.log" \
+    -serial chardev:con -monitor unix:"$W/monitor.sock",server=on,wait=off \
     -daemonize -pidfile "$W/qemu.pid"
 
 SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
@@ -544,14 +550,51 @@ t_awg_obfuscated() { wait_for 60 awg_obf_handshake; }
 # Without IPv6 in the kernel config_generate writes no IPv6 settings
 t_no_ipv6_config() { ! r 'uci -q get network.wan6; uci -q get network.globals.ula_prefix; uci -q get network.lan.ip6assign' | grep .; }
 
+# The state of a guest that stops answering on SSH: the program counter from the QEMU monitor (with
+# the kernel symbol from System.map of our build) and commands on the serial console, a shell
+# after Enter. The console's output also lands in console.log; a --hook can use con as well.
+SYSMAP="$(ls build_dir/target-mipsel_24kc_musl/linux-malta_le/linux-*/System.map 2>/dev/null | head -n 1 || true)"
+[ "$SOURCE" = official ] && SYSMAP=""
+mon() { printf '%s\n' "$1" | socat -t 2 - "UNIX-CONNECT:$W/monitor.sock" 2>/dev/null | tr -d '\r'; }
+pc_sym() {
+    local pc
+    pc="$(mon 'info registers' | sed -n 's/^ *pc=\(0x[0-9a-f]*\).*/\1/p' | head -n 1)"
+    if [ -n "$SYSMAP" ] && [ -n "$pc" ]; then
+        awk -v pc="$pc" 'BEGIN { p = strtonum(pc) } { a = strtonum("0x" $1); if (a <= p && a > best) { best = a; name = $3 } }
+            END { printf "%s %s+0x%x\n", pc, name, p - best }' "$SYSMAP"
+    else
+        echo "${pc:-no pc}"
+    fi
+}
+con() { # $1 = commands, $2 = seconds to wait for their output
+    { printf '\n'; sleep 2; printf '%s\n' "$1"; sleep "$2"; } |
+        socat -t 3 - "UNIX-CONNECT:$W/console.sock" 2>/dev/null | tr -d '\r'
+}
+guest_diag() {
+    local i
+    {
+        echo "# $(date -Is) $1"
+        for i in 1 2 3 4 5 6 7 8 9 10; do echo "pc $(pc_sym)"; sleep 1; done
+        mon 'info registers'
+        echo "# serial console"
+        con 'echo ==diag==; cat /proc/loadavg; free; top -b -n1 | head -n 25; cat /proc/net/softnet_stat; cat /proc/interrupts; logread | tail -n 40; dmesg | tail -n 20; echo ==end==' 60
+    } > "$W/silent-$1.txt" 2>&1
+}
+
 offload_run() { # $1 = name of the check
     r "uci set firewall.@defaults[0].flow_offloading=1; uci commit firewall; fw4 -q reload" >/dev/null
-    nsx lan iperf3 -c 198.18.0.1 -t 10 > "$W/iperf3-$2.log" 2>&1 &
+    # a stalled connection would keep iperf3 waiting for many minutes
+    nsx lan timeout 30 iperf3 -c 198.18.0.1 -t 10 > "$W/iperf3-$2.log" 2>&1 &
     local pid=$!
     sleep 6
     check "$1" t_offload
     wait "$pid" || true
     info "iperf3 LAN -> internet ($2): $(grep -E 'sender$' "$W/iperf3-$2.log" | awk '{print $7, $8}') (TCG, not the router's speed)"
+    if ! r true 2>/dev/null; then
+        info "the router does not answer on SSH after the iperf3 load ($2): silent-$2.txt"
+        guest_diag "$2"
+        if wait_for 120 r true; then info "the router answers again"; else info "the router stays silent for 120 s more"; fi
+    fi
 }
 
 # --- Firmware updates (luci-app-fwupdate). At idle the checker sleeps and has downloaded nothing.

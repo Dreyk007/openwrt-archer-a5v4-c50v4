@@ -51,14 +51,18 @@ core, no hardware NAT and no package manager in the image.
   `docker/run.sh ./build.sh --qemu --ccache`, then `docker/run.sh --bench tests/qemu/bench.sh`
   (malta/le with the same `mipsel_24kc` programs, `-cpu 24KEc -m 64`; `--official` boots the
   official malta image, `--shell` leaves a shell on the LAN side, `--hook <file>` runs a bash
-  snippet with the bench's helpers instead of the tests, for debugging). A new feature gets its
+  snippet with the bench's helpers instead of the tests, for debugging; it can also use `con`,
+  the serial console of the router). If the router stops answering after the iperf3 load of
+  the flow offloading checks, `tmp/qemu-bench/silent-<check>.txt` holds its program counter and
+  its state from the serial console. A new feature gets its
   check in the bench. QEMU cannot show speed (TCG
   emulation), the radios, the switch or the flash layout; those are tested on the router. The
   checks are listed in `TODO.md`. Nor the order of the boot for `eth0`: on malta it comes from a
   module (`pcnet32`) after procd starts, on the router from a built-in driver before, so a hotplug
   script for `eth0` runs on the bench and never on the router; set such things from an init script.
 - On QEMU's malta the first `-nic` is the onboard card (PCI slot `0x0b`) and becomes `eth0`; the
-  bench passes the LAN card first. The `--qemu` and router builds share one tree: `build.sh`
+  bench passes the LAN card first. The WAN card sits in slot `0x14` (IRQ 10): two cards on one IRQ
+  stop getting interrupts under load (`RESEARCH.md`, Method and sources). The `--qemu` and router builds share one tree: `build.sh`
   rewrites `.config` from the seed every time.
 - They also share `staging_dir/target-mipsel_24kc_musl`, so the mac80211 headers come from the last
   build. A router build whose debugfs setting differs from the last build's (`--dev` after a QEMU or

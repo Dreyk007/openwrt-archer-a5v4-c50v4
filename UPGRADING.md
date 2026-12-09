@@ -55,7 +55,7 @@ Each row says what a file does, what to look for in a conflict and when to drop 
 | `a5v4-ksyms.txt` | Whitelist of `TRIM_UNUSED_KSYMS`: the union of `kernel-symbols.txt` of the router and of the QEMU build. Regenerate it after a change of the kernel or a module ([2.5](#25-build-and-check-the-kernel-configuration)) |
 | `a5v4.config` | Seed of the build (`scripts/diffconfig.sh`): `reference.config` with the decisions of [RESEARCH.md section 10](RESEARCH.md#10-what-the-image-leaves-out). Re-validate it at every update ([2.4](#24-re-validate-the-seed-configuration)) |
 | `reference.config` | The official configuration of 25.12.6 (`config.buildinfo` of ramips/mt76x8) reduced to `tplink_archer-c50-v4`: the reference for size comparisons. Replace it with the one of the new release |
-| `files/etc/uci-defaults/99-a5v4-defaults` | First-boot defaults, once per configuration (markers in `/etc/config/a5v4`): flow offloading, `drop_invalid`, SSH on the LAN only, the WAN zone dropping, the NTP server; DoH (`a5v4.defaults.doh`) and the ACS presets (`a5v4.defaults.acs`) under markers of their own. On every flash: the release after the version in `/usr/lib/os-release`. Depends on the UCI options it sets ([3.6](#36-re-validate-every-assumption-of-this-build), item 13) |
+| `files/etc/uci-defaults/99-a5v4-defaults` | First-boot defaults, once per configuration (markers in `/etc/config/a5v4`): flow offloading, `drop_invalid`, SSH on the LAN only, the WAN zone dropping, the NTP server and its DHCP option 42 (`a5v4.defaults.ntp_dhcp`); DoH (`a5v4.defaults.doh`) and the ACS presets (`a5v4.defaults.acs`) under markers of their own. On every flash: the release after the version in `/usr/lib/os-release`. Depends on the UCI options it sets ([3.6](#36-re-validate-every-assumption-of-this-build), item 13) |
 | `files/etc/init.d/a5v4-threaded-napi` | Threaded NAPI on `eth0` at every boot (`START=11`); `a5v4.network.threaded_napi '0'` turns it off. An init script because the built-in driver creates `eth0` before procd starts ([RESEARCH.md section 12](RESEARCH.md#12-tests-on-the-router)). Drop it when netifd gets an option for threaded NAPI |
 | `files/etc/init.d/a5v4-wan-watch`, `files/usr/libexec/a5v4-wan-watch` | Restarts the WAN interfaces when the WAN switch port gets its link back ([RESEARCH.md section 18](RESEARCH.md#18-wan-link-watch)); `a5v4.network.wan_watch '0'` turns it off; idle when `wan` is no switch VLAN. Depends on `swconfig` and `/etc/board.json` ([3.6](#36-re-validate-every-assumption-of-this-build), item 19). Drop it when `mt76x8` moves to DSA |
 | `files/etc/config/watchcat` | An empty watchcat configuration in place of the package's rule (a reboot after 6 h without a reply from 8.8.8.8): nothing runs until a rule is added in LuCI ([RESEARCH.md section 10](RESEARCH.md#10-what-the-image-leaves-out)). Compare it with the package's `watchcat.config` at every update |
@@ -353,6 +353,7 @@ A new series can change any of the underlying facts. Check each item before buil
 13. **Defaults script:**
     * the line `OPENWRT_RELEASE="…"` of `/usr/lib/os-release` (`package/base-files/files/usr/lib/os-release`), which it extends by the release, is still the source of the firmware version of LuCI's Overview (`ubus call system board`);
     * the UCI options `99-a5v4-defaults` sets: `firewall` `flow_offloading` and `drop_invalid`, `dropbear` `Interface`, the stock policies `REJECT` of the defaults and of the WAN zone, `system.ntp.enable_server`, travelmate, `https-dns-proxy` `dnsmasq_config_update`, `force_dns` and `conn_loss_time`;
+    * `dhcp.lan.dhcp_option` with the value `42,0.0.0.0`: `man dnsmasq` (`--dhcp-option`) still says `The special address 0.0.0.0 means "the address of the system running dnsmasq"`, and a non-forced option is still sent only to clients that ask for it (the `--dhcp-option-force` entry);
     * the `wireless` options of `77_wireless`.
 14. **Decisions taken by measurement** ([RESEARCH.md](RESEARCH.md)): the profile of the programs, the hardening options, `JUMP_LABEL`, GRO and threaded NAPI. A new kernel, compiler or mt76 can change their outcome; repeat the measurement when one of them changes.
 15. **Budget:** [Appendix B](#appendix-b-flash-and-ram-budget-check) against the last release of the old series.
@@ -467,6 +468,7 @@ logread -e a5v4-wan-watch                          # empty after a normal boot; 
 
 # Services
 ps w | grep '[n]tpd'                           # ntpd with -l (NTP server)
+uci get dhcp.lan.dhcp_option                   # 42,0.0.0.0: the NTP server announced over DHCP, sent only to clients that ask
 iwinfo | grep -E 'ESSID|Channel|Encryption'
 wg show
 logread | grep -iE 'error|fail' | tail -20

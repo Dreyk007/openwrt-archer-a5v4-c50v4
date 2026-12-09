@@ -362,7 +362,8 @@ Details: [RESEARCH.md](RESEARCH.md#8-routing-acceleration-and-iptv), [the tests]
   * Packets that connection tracking marks invalid are dropped. Without this, some of them left through the WAN with their LAN
     address.
 * **SSH listens only on the LAN addresses.** Through a VPN tunnel the router is at `192.168.1.1` too.
-* **An NTP server for the LAN** is on.
+* **An NTP server for the LAN** is on, and the router announces it over DHCP. Linux computers that ask for a time server over
+  DHCP (systemd-networkd does) take the time from the router; Android phones do not ask for one.
 * **The hardening of OpenWrt stays:** the stack protector, the bounds checks, and randomised addresses of the network services.
 
 Details: [RESEARCH.md](RESEARCH.md#9-kernel-hardening).

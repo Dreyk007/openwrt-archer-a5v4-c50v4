@@ -68,6 +68,38 @@ if [ -f /etc/config/wireless ] && [ "$(uci -q get a5v4.defaults.acs)" != "1" ]; 
 	uci -q commit a5v4
 fi
 
+# DHCP option 42 (NTP server): the router's NTP server is otherwise unknown to the clients. The
+# value 0.0.0.0 is dnsmasq's "the address of the system running dnsmasq", i.e. the router's
+# address on the LAN, and dnsmasq sends the option only to clients that ask for it. The marker
+# records the decision once per configuration, including a configuration kept from an earlier
+# release: the option is then added unless one is set already, in any form (42,<address> or
+# option:ntp-server,<address>, each with tag:<name>, before it, in dhcp_option or
+# dhcp_option_force). A kept configuration whose user turned the NTP server off stays silent; a
+# fresh one gets the option because the block below switches its NTP server on.
+if [ "$(uci -q get a5v4.defaults.ntp_dhcp)" != "1" ]; then
+	ntp42=0
+	for entry in $(uci -q get dhcp.lan.dhcp_option) $(uci -q get dhcp.lan.dhcp_option_force); do
+		while [ "${entry%%,*}" != "$entry" ]; do
+			case "${entry%%,*}" in
+				tag:*) entry="${entry#*,}" ;;
+				*) break ;;
+			esac
+		done
+		case "${entry%%,*}" in
+			42|option:ntp-server) ntp42=1 ;;
+		esac
+	done
+	if [ "$ntp42" = 0 ] && uci -q get dhcp.lan >/dev/null &&
+		{ [ "$(uci -q get a5v4.defaults.applied)" != "1" ] || [ "$(uci -q get system.ntp.enable_server)" = "1" ]; }; then
+		uci add_list dhcp.lan.dhcp_option='42,0.0.0.0'
+		uci -q commit dhcp
+	fi
+	touch /etc/config/a5v4
+	uci set a5v4.defaults='defaults'
+	uci set a5v4.defaults.ntp_dhcp='1'
+	uci -q commit a5v4
+fi
+
 [ "$(uci -q get a5v4.defaults.applied)" = "1" ] && exit 0
 
 # Firewall: software flow offloading, the fast path of routing and NAT on this one-core router

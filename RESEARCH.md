@@ -2,7 +2,7 @@
 
 The measurements, source checks and decisions behind this build. Until 2026-11-02 nothing had run on a router: the sizes come from test builds, everything else from the sources; [section 12](#12-tests-on-the-router) has the tests on the router since. Each section ends with its decision; decisions taken after the research carry their date.
 
-**Contents:** [Method and sources](#method-and-sources) · [1. Hardware](#1-hardware-flash-layout-and-installation) · [2. Programs](#2-size-of-the-programs) · [3. Kernel](#3-size-of-the-kernel) · [4. IPv6](#4-ipv6) · [5. Compiler](#5-compiler-and-flags) · [6. mt76 fixes](#6-wi-fi-driver-fixes-from-mt76-master) · [7. WISP](#7-wi-fi-client-and-access-point-wisp) · [8. Routing, acceleration, IPTV](#8-routing-acceleration-and-iptv) · [9. Hardening](#9-kernel-hardening) · [10. What the image leaves out](#10-what-the-image-leaves-out) · [11. zram](#11-zram) · [12. Router tests](#12-tests-on-the-router) · [13. VPN](#13-vpn-wireguard-and-amneziawg) · [14. DoH](#14-encrypted-dns-doh) · [15. The 4pda thread](#15-the-4pda-thread) · [16. The OpenWrt forum](#16-the-openwrt-forum) · [17. Firmware updates](#17-firmware-updates-from-luci) · [18. WAN link watch](#18-wan-link-watch) · [19. ACS](#19-automatic-channel-selection) · [Sources](#sources)
+**Contents:** [Method and sources](#method-and-sources) · [1. Hardware](#1-hardware-flash-layout-and-installation) · [2. Programs](#2-size-of-the-programs) · [3. Kernel](#3-size-of-the-kernel) · [4. IPv6](#4-ipv6) · [5. Compiler](#5-compiler-and-flags) · [6. mt76 fixes](#6-wi-fi-driver-fixes-from-mt76-master) · [7. WISP](#7-wi-fi-client-and-access-point-wisp) · [8. Routing, acceleration, IPTV](#8-routing-acceleration-and-iptv) · [9. Hardening](#9-kernel-hardening) · [10. What the image leaves out](#10-what-the-image-leaves-out) · [11. zram](#11-zram) · [12. Router tests](#12-tests-on-the-router) · [13. VPN](#13-vpn-wireguard-and-amneziawg) · [14. DoH](#14-encrypted-dns-doh) · [15. The 4pda thread](#15-the-4pda-thread) · [16. The OpenWrt forum](#16-the-openwrt-forum) · [17. Firmware updates](#17-firmware-updates-from-luci) · [18. WAN link watch](#18-wan-link-watch) · [19. ACS](#19-automatic-channel-selection) · [20. AX3200 fixes](#20-the-fixes-of-openwrt-ax3200-2026-11-19-to-2026-11-23-2026-11-29) · [21. NTP over DHCP](#21-the-ntp-server-announced-over-dhcp-2026-12-09) · [Sources](#sources)
 
 ## Method and sources
 
@@ -1014,6 +1014,28 @@ Upstream (2026-11-29): mt76 has the fix of `0333` (`281d2406`, taken as `0339`),
 **On the router.** r4 flashed with the settings kept: both radios up, the clients back, LAN, WAN, `wg0` and DoH working, `dmesg` clean, the configuration unchanged. The WAN here is DHCP, so the ppp, netifd and PPPoE changes are tested on the bench only.
 
 **Decision:** take the fixes; drop each as [UPGRADING.md 1.2](UPGRADING.md#12-carried-until-upstream-has-it) says.
+
+## 21. The NTP server announced over DHCP (2026-12-09)
+
+**Problem.** The build switches the router's NTP server for the LAN on (`system.ntp.enable_server='1'`, `99-a5v4-defaults`), but OpenWrt's dnsmasq sends no DHCP option 42 by itself, so no client learns of the server (found on the router on 2026-12-01).
+
+**How dnsmasq handles it.** `dhcp.lan.dhcp_option='42,0.0.0.0'`; the dnsmasq 2.93 man page of the 25.12 tree (`build_dir/target-mipsel_24kc_musl/dnsmasq-nodhcpv6/dnsmasq-2.93/man/dnsmasq.8`, the `--dhcp-option` entry from line 1332) says at line 1351: `The special address 0.0.0.0 means "the address of the system running dnsmasq".` A non-forced option goes only to clients that ask for it in their parameter request list (option 55): the `--dhcp-option-force` entry (line 1427) says it works like `--dhcp-option` "except that the option will always be sent, even if the client does not request it". OpenWrt's `dnsmasq.init` sends no NTP option of its own; its only NTP lines concern DNSSEC (around line 1147).
+
+**Which clients ask for it** (checked in the clients' sources on 2026-12-09):
+
+| Client | Asks for option 42 | Source |
+|---|---|---|
+| systemd-networkd | yes, by default | `src/network/networkd-dhcp4.c`: the request option `SD_DHCP_OPTION_NTP_SERVER` is set when `UseNTP=` is on; `systemd.network(5)`: "When true (the default), the NTP servers received from the DHCP server will be used by systemd-timesyncd.service" |
+| NetworkManager, internal DHCP client | yes (whether it passes the servers to the system clock was not verified) | `src/core/dhcp/nm-dhcp-options.c`: `REQ(NM_DHCP_OPTION_DHCP4_NTP_SERVER, "ntp_servers", TRUE)`; `nm-dhcp-nettools.c` requests every option with `include` set (line 1430 on) |
+| Android | no, not by default | `packages/modules/NetworkStack`, `src/android/net/dhcp/DhcpClient.java`: `DEFAULT_REQUESTED_PARAMS` (line 285) has options 1, 3, 6, 15, 26, 28, 51, 58, 59 and 43, and `getRequestedParams()` adds 108 and 114 and only specially configured options; 42 is missing |
+
+iOS and Windows were not verified from a primary source.
+
+**Cost.** The script grows by 1463 bytes. No package changes. The router image keeps its size (6,619,433 bytes, 6465 KiB of 7616), `root.squashfs` grows by 420 bytes (4,590,582 → 4,591,002), the kernel part by 71 bytes (1,965,557 → 1,965,628; each build embeds the time of its last commit as the kernel build time, so two builds of different commits differ in these bytes even with an unchanged kernel configuration), and the kernel in RAM stays 6432 KiB. RAM at boot: nothing new runs; the option is one line in dnsmasq's configuration.
+
+**QEMU bench** (`tests/qemu/bench.sh`, 2026-12-09). The whole bench passed (102 PASS, no FAIL, no skip): the first-boot defaults check now also requires exactly one `42,0.0.0.0` and the `a5v4.defaults.ntp_dhcp` marker, and the new check has a LAN client ask for the NTP server (`udhcpc -O ntpsrv`) and verifies that it gets `192.168.1.1`. A `--hook` run of the cases of a kept configuration: no option with the server on adds one; a second run keeps one; a by-hand `42,192.168.1.1`, `option:ntp-server,192.168.1.1` and `tag:x,42,192.168.1.1` stay as they are; `142,1.2.3.4` alone gets the option added; the server off adds nothing; and after a dnsmasq restart the LAN client gets `192.168.1.1`. Every case left `uci changes` empty. The `--official` run still passes: 31 PASS and 19 skips, the new check among the skips ("dhcp.lan.dhcp_option of this image announces no NTP server").
+
+**Decision:** the owner decided on 2026-12-09 that the announcement is a build default, with a marker of its own (`a5v4.defaults.ntp_dhcp`) so that a configuration kept from an earlier release gets it too. The test router has an option 42 set by hand since 2026-12-01: after the next flash that keeps the settings it must still hold exactly one, and a Linux client of the LAN must list the router as its NTP server. That check is still to come; the router is read-only until about mid-January 2027.
 
 ## Sources
 

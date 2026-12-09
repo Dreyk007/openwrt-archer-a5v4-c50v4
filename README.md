@@ -50,9 +50,9 @@ Archer A5 v4** (also v4.2 and v4.20) **and Archer C50 v4**, one device with one 
   * During those transfers the router's own programs got the CPU within a millisecond.
   * Where the CPU is the limit, 5 GHz carried up to 10 % more: UDP from the router to a client while the 2.4 GHz radio was busy.
 * **Fewer Wi-Fi faults** ([section 4](#4-wi-fi)):
-  * 31 driver fixes from the development of mt76, the Wi-Fi driver. They cover clients in power save, a kernel panic when a radio
-    recovers, a stalled 5 GHz queue, a hang of the 2.4 GHz radio after a failed channel switch, and broadcasts lost after a change
-    of the group key while the router is a Wi-Fi client;
+  * 41 driver fixes from the development of mt76, the Wi-Fi driver. They cover clients in power save, a kernel panic when a radio
+    recovers, a stalled 5 GHz queue, a 2.4 GHz radio that stops sending beacons and now recovers by itself, a hang of the 2.4 GHz
+    radio after a failed channel switch, and broadcasts lost after a change of the group key while the router is a Wi-Fi client;
   * two more fixes, for the queue parameters and the signal strength of 2.4 GHz;
   * the adaptive sensitivity of the 2.4 GHz radio works again.
 * **A faster boot:** the flash is read at 48 or 64 MHz instead of 10 MHz. In the tests the internet was up 69 s earlier, and both
@@ -280,17 +280,22 @@ Details: [RESEARCH.md](RESEARCH.md#12-tests-on-the-router), [the chips](RESEARCH
   * **network names** `archer-c50-v4-2g-0xxxx` and `archer-c50-v4-5g-1xxxx`, where `xxxx` is the end of the router's MAC address,
     and the password **`12345678`**.
 * **Driver fixes** (mt76, the Wi-Fi driver of both radios):
-  * **31 fixes from its development:**
+  * **41 fixes from its development:**
     * clients in power save, whose traffic stalled until they woke up;
     * a kernel panic when the 5 GHz radio recovers, and broadcasts lost after it;
     * a 5 GHz queue that stopped under load;
     * the signal strength of the clients, which the 5 GHz receiver uses to set its gain;
+    * the 2.4 GHz radio, which in a busy place could stop sending beacons and broadcasts; it now resets itself;
     * a hang of the 2.4 GHz radio after a failed channel switch;
     * the router as a Wi-Fi client on 2.4 GHz (WISP): after every change of the group key it dropped the broadcasts of the new
       key as replays, until their counter passed that of the old key;
+    * the router as a Wi-Fi client on 5 GHz: the same loss of broadcasts after a change of the group key;
     * the replay check of aggregated frames, which a frame could pass out of order;
-    * reads of the 5 GHz driver past the end of a frame and through a wrong station pointer;
-    * the periodic work of the 5 GHz radio (channel statistics, fault checks), which stopped after a channel change.
+    * reads of the 5 GHz driver past the end of a frame and through a wrong station pointer, and two reads past the end of a
+      frame in the 2.4 GHz driver;
+    * the periodic work of the 5 GHz radio (channel statistics, fault checks), which stopped after a channel change;
+    * four smaller fixes of the common code: a missing check in the TX path, a reference leaked when the calibration data is
+      read, a race when a new key is installed, and stale TX status data.
   * **Two more fixes:**
     * the queue parameters of 2.4 GHz after a change of the slot time;
     * a more precise signal strength of 2.4 GHz clients.

@@ -56,7 +56,10 @@ core, no hardware NAT and no package manager in the image.
   (malta/le with the same `mipsel_24kc` programs, `-cpu 24KEc -m 64`). `--official` boots the
   official malta image, `--shell` leaves a shell on the LAN side, `--hook <file>` runs a bash
   snippet with the bench's helpers instead of the tests (`con` reaches the router's serial
-  console). A new feature gets its check in the bench. If the router stops answering after an
+  console). `--internet` connects the WAN side to the real internet (through the container's own
+  uplink; forwarded destinations in private and special-use ranges are dropped and no IPv6 is
+  forwarded) and runs the checks that need it; without the flag the bench stays offline. A new
+  feature gets its check in the bench. If the router stops answering after an
   iperf3 load, `tmp/qemu-bench/silent-<check>.txt` holds its program counter and its state.
 - QEMU cannot show speed (TCG emulation), the radios, the switch or the flash layout; those are
   tested on the router. Nor the order of the boot for `eth0`: on malta it comes from a module

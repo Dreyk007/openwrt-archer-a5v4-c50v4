@@ -6,6 +6,7 @@
 #
 #   docker/run.sh --bench tests/qemu/bench.sh                # our build (build.sh --qemu)
 #   docker/run.sh --bench tests/qemu/bench.sh --official     # the official malta/le image
+#   docker/run.sh --bench tests/qemu/bench.sh --internet     # with the real internet behind the ISP
 #   docker/run.sh --bench tests/qemu/bench.sh --shell        # stay in a shell of the LAN client
 #
 #   router (QEMU malta, 24KEc, 64 MiB)
@@ -18,6 +19,14 @@
 # the documentation ranges of RFC 5737 as private (the DNS rebind protection of OpenWrt drops
 # answers that point there), and OpenWrt never forwards the special-use domains of RFC 6761
 # (.test, .local, …; /usr/share/dnsmasq/rfc6761.conf). The ISP's DNS answers NXDOMAIN for the rest.
+#
+# --internet adds the container's uplink behind the ISP (198.51.100.0/30, TEST-NET-2): the wan
+# side gets a default route over it, the container masquerades what arrives from the wan side and
+# drops every forwarded destination in the private and special-use ranges (a filter of its own;
+# IPv6 is not forwarded). The ISP's dnsmasq then forwards to public resolvers, and checks of the
+# real internet run while DoH is on: reachability over HTTPS, the isolation of private networks,
+# real DoH lookups, NTP with a wrong clock and the update check against GitHub. Without
+# --internet nothing changes and nothing reaches the internet.
 #
 # A check that needs what the image does not carry (WireGuard, an NTP server switched on and
 # announced over DHCP) is skipped with the reason. What QEMU cannot show: speed (TCG emulation),
@@ -35,12 +44,15 @@ MEM=64
 SOURCE=local
 SHELL_AFTER=0
 HOOK=""
+INTERNET=0
 
 usage() {
-    echo "Usage: $0 [--official] [--mem <MiB>] [--shell] [--hook <file>]"
+    echo "Usage: $0 [--official] [--mem <MiB>] [--shell] [--internet] [--hook <file>]"
     echo "  --official   boot the official OpenWrt $VERSION malta/le image instead of our build"
     echo "  --mem <MiB>  RAM of the virtual router (default: $MEM, as the Archer C50 v4)"
     echo "  --shell      after the tests, open a shell in the LAN namespace (the router stays up)"
+    echo "  --internet   connect the WAN side to the real internet and run its checks; forwarded"
+    echo "               destinations in private and special-use ranges are dropped, IPv6 is not forwarded"
     echo "  --hook <file>  instead of the tests, run a bash snippet once the network is up (debugging);"
     echo "               it can use r (a command on the router), nsx lan|wan (a command on a side),"
     echo "               check <name> <test> and the t_* tests"
@@ -51,6 +63,7 @@ while [ "$#" -gt 0 ]; do
         --official) SOURCE=official ;;
         --mem) MEM="${2:?--mem needs a size}"; shift ;;
         --shell) SHELL_AFTER=1 ;;
+        --internet) INTERNET=1 ;;
         --hook) HOOK="$(realpath "${2:?--hook needs a file}")"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1"; usage; exit 1 ;;
@@ -71,6 +84,10 @@ RESULTS="$W/results.txt"
 : > "$RESULTS"
 
 log() { echo "[bench] $*"; }
+
+# nft lives in /usr/sbin, which the PATH of a root shell may lack
+NFT="$(command -v nft || true)"
+[ -n "$NFT" ] || { [ -x /usr/sbin/nft ] && NFT=/usr/sbin/nft; }
 
 # ---------------------------------------------------------------------------------------------
 # Images: the kernel (vmlinux.elf) and the squashfs root file system on a virtual disk, so that
@@ -122,7 +139,9 @@ cleanup() {
         [ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null
     done
     for pid in "${NS_PIDS[@]}"; do kill "$pid" 2>/dev/null; done
-    for l in tap-lan tap-wan v-lan v-wan br-lan0 br-wan0; do ip link del "$l" 2>/dev/null; done
+    for l in tap-lan tap-wan v-lan v-wan br-lan0 br-wan0 v-inet; do ip link del "$l" 2>/dev/null; done
+    [ -n "$NFT" ] && $NFT delete table inet bench_inet_filt 2>/dev/null
+    [ -n "$NFT" ] && $NFT delete table ip bench_inet 2>/dev/null
     chown -R "$OWNER" "$W" 2>/dev/null
 }
 trap cleanup EXIT
@@ -145,6 +164,14 @@ nsx lan ip route add default via 192.168.1.1
 # WAN side: the ISP (DHCP and DNS) and a host "on the internet" behind it
 nsx wan ip addr add 192.0.2.1/24 dev eth0
 nsx wan ip addr add 198.18.0.1/32 dev lo
+# The ISP's DNS answers only its own names; with --internet it forwards to public resolvers
+# instead. Not the container's /etc/resolv.conf: it may name a private address, which the
+# internet mode drops.
+if [ "$INTERNET" = 1 ]; then
+    DNS_UPSTREAM=(--server=1.1.1.1 --server=8.8.8.8)
+else
+    DNS_UPSTREAM=(--local=/#/)
+fi
 wan_dnsmasq_start() {
     local lo="$1" hi="$2"
     if [ -f "$W/dnsmasq-wan.pid" ]; then
@@ -155,7 +182,7 @@ wan_dnsmasq_start() {
     nsx wan dnsmasq --no-resolv --no-hosts --interface=eth0 --bind-interfaces --listen-address=192.0.2.1 \
         --dhcp-range="$lo,$hi,255.255.255.0,1h" \
         --dhcp-option=option:router,192.0.2.1 --dhcp-option=option:dns-server,192.0.2.1 \
-        --address=/openwrt-bench.net/198.18.0.1 --local=/#/ --dhcp-leasefile="$W/wan.leases" --pid-file="$W/dnsmasq-wan.pid"
+        --address=/openwrt-bench.net/198.18.0.1 "${DNS_UPSTREAM[@]}" --dhcp-leasefile="$W/wan.leases" --pid-file="$W/dnsmasq-wan.pid"
 }
 wan_dnsmasq_start 192.0.2.100 192.0.2.150
 nsx wan iperf3 -s -D -B 198.18.0.1 --pidfile "$W/iperf3.pid"
@@ -210,6 +237,61 @@ EOF
     sleep 0.5
     if kill -0 "$L2TP_PID" 2>/dev/null; then
         L2TP_OK=1
+    fi
+fi
+
+# ---------------------------------------------------------------------------------------------
+# The internet (--internet): the wan side forwards through the container to its uplink. A veth
+# pair joins them, 198.51.100.0/30 (TEST-NET-2); the wan side routes through the container, the
+# container routes the ISP networks back and masquerades what arrives from the wan side. A table
+# of its own drops every forwarded packet whose destination is not a public IPv4 address (the
+# owner's networks, the container's own address and gateway among them) and forwards no IPv6.
+# The filter counts what it drops; the checks read the counters.
+
+INET_FAIL=""
+if [ "$INTERNET" = 1 ]; then
+    INET_IF="$(ip -4 route show default | sed -n 's/^default .*dev \([^ ]*\).*/\1/p' | head -n 1)"
+    INET_GW="$(ip -4 route show default | sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -n 1)"
+    case "$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null || echo '?')" in
+        1) ;;
+        *) INET_FAIL="IPv4 forwarding is off in the container" ;;
+    esac
+    [ -n "$INET_FAIL" ] || [ -n "$INET_IF" ] || INET_FAIL="the container has no default route"
+    [ -n "$INET_FAIL" ] || [ -n "$NFT" ] || INET_FAIL="nft is missing in the container"
+    if [ -z "$INET_FAIL" ]; then
+        # a crashed earlier run may have left the link or the tables behind
+        ip link del v-inet 2>/dev/null || true
+        $NFT delete table inet bench_inet_filt 2>/dev/null || true
+        $NFT delete table ip bench_inet 2>/dev/null || true
+        ip link add v-inet type veth peer name inet0 netns "$(cat "$W/ns-wan.pid")"
+        ip addr add 198.51.100.1/30 dev v-inet
+        ip link set v-inet up
+        nsx wan ip addr add 198.51.100.2/30 dev inet0
+        nsx wan ip link set inet0 up
+        nsx wan ip route add default via 198.51.100.1
+        # the ISP networks the router may use: DHCP on 192.0.2.0/24, PPPoE and L2TP pools
+        for net in 192.0.2.0/24 10.64.0.0/24 10.65.0.0/24; do
+            ip route add "$net" via 198.51.100.2
+        done
+        $NFT add table ip bench_inet
+        $NFT add chain ip bench_inet post '{ type nat hook postrouting priority srcnat; policy accept; }'
+        $NFT add rule ip bench_inet post iifname v-inet oifname "$INET_IF" counter masquerade
+        # the filter sees IPv4 and IPv6 (an inet table), so IPv6 can be dropped as a whole
+        $NFT add table inet bench_inet_filt
+        $NFT add chain inet bench_inet_filt filt '{ type filter hook forward priority 0; policy accept; }'
+        $NFT add rule inet bench_inet_filt filt ct state established,related accept
+        $NFT add rule inet bench_inet_filt filt meta nfproto ipv6 counter drop
+        for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 \
+                   169.254.0.0/16 127.0.0.0/8 0.0.0.0/8 224.0.0.0/4 240.0.0.0/4; do
+            $NFT add rule inet bench_inet_filt filt ip daddr "$net" counter drop
+        done
+        # the container's own addresses and its gateway, found at run time
+        for addr in "$INET_GW" $(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1); do
+            $NFT add rule inet bench_inet_filt filt ip daddr "$addr" counter drop
+        done
+        log "Internet mode: the wan side routes through $INET_IF (gateway $INET_GW), private destinations are dropped"
+    else
+        log "Internet mode not available: $INET_FAIL"
     fi
 fi
 
@@ -392,6 +474,226 @@ data = s.recv(512)
 mode, seconds = data[0] & 7, struct.unpack("!I", data[40:44])[0]
 print("mode", mode, "transmit", seconds)
 sys.exit(0 if mode == 4 and seconds else 1)'
+}
+
+# --- Internet (--internet): checks that need the real internet behind the ISP
+# Measurements of the internet checks go to a file: check() captures the output of a test and
+# discards it on PASS. The section prints the notes as INFO lines after its checks.
+inet_note() { printf '%s\n' "$*" >> "$W/inet-notes.txt"; }
+inet_doh_hosts() { # the DoH server names of the router's configuration
+    r 'uci -q show https-dns-proxy' | sed -n "s/.*resolver_url='https:\/\/\([^\/']*\)\/.*/\1/p" | sort -u
+}
+inet_cert_dates() { # $1 = host; prints "<notBefore> <notAfter>" as unix seconds
+    python3 - "$1" <<'PY'
+import socket, ssl, sys
+host = sys.argv[1]
+ctx = ssl.create_default_context()
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_NONE
+with socket.create_connection((host, 443), 10) as s:
+    with ctx.wrap_socket(s, server_hostname=host) as t:
+        der = t.getpeercert(True)
+from cryptography import x509
+c = x509.load_der_x509_certificate(der)
+print(int(c.not_valid_before_utc.timestamp()), int(c.not_valid_after_utc.timestamp()))
+PY
+}
+# The 28-day case only means something while a DoH certificate covers that date: with every
+# instance failing TLS the dead zone of RESEARCH.md section 14 is measured, not this check.
+inet_28d_applies() {
+    local hosts h d t28 ok=1 dates=""
+    t28=$(( $(date +%s) - 28 * 86400 ))
+    hosts="$(inet_doh_hosts)"
+    [ -n "$hosts" ] || { INET_28D_WHY="the DoH servers of the router are unknown"; return 1; }
+    for h in $hosts; do
+        d="$(inet_cert_dates "$h")" || { INET_28D_WHY="cannot read the certificate of $h"; return 1; }
+        set -- $d
+        info "DoH certificate $h: notBefore $(date -u -d "@$1" '+%F %T') UTC, notAfter $(date -u -d "@$2" '+%F %T') UTC"
+        dates="$dates $h $(date -u -d "@$1" '+%F')..$(date -u -d "@$2" '+%F'),"
+        if [ "$t28" -ge "$1" ] && [ "$t28" -le "$2" ]; then ok=0; fi
+    done
+    [ "$ok" = 0 ] && return 0
+    INET_28D_WHY="the clock 28 days back ($(date -u -d "@$t28" '+%F %T') UTC) is before every DoH certificate ($(echo $dates | sed 's/,$//'))"
+    return 1
+}
+inet_drops() { # sum of the drop counters of the internet filter
+    $NFT list table inet bench_inet_filt 2>/dev/null | sed -n 's/.*counter packets \([0-9]*\).*/\1/p' |
+        awk '{s += $1} END {print s+0}'
+}
+inet_gw() { ip -4 route show default | sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -n 1; }
+# a connection that must time out: the packet is dropped, not answered with a reset
+inet_blocked() { # $1 = probe from lan|router, $2 = host, $3 = port
+    local rc=0
+    case "$1" in
+        lan) nsx lan curl -sS --max-time 5 -o /dev/null "http://$2:$3/" >/dev/null 2>&1 || rc=$? ;;
+        router) r "curl -sS --max-time 5 -o /dev/null 'http://$2:$3/'" >/dev/null 2>&1 || rc=$? ;;
+    esac
+    [ "$rc" = 28 ] || { echo "$1: http://$2:$3/ gave curl exit $rc, not a timeout"; return 1; }
+}
+# the control: a SYN from the container itself is answered (open or refused), not dropped
+inet_connectable() { # $1 = host, $2 = port
+    python3 - "$1" "$2" <<'EOF'
+import socket, sys
+try:
+    socket.create_connection((sys.argv[1], int(sys.argv[2])), 5)
+except ConnectionRefusedError:
+    pass
+except Exception:
+    sys.exit(1)
+EOF
+}
+t_inet_router_https() { r 'curl -fsS --max-time 30 -o /dev/null https://1.1.1.1/'; }
+# DNS through the router; then TCP and TLS through its NAT to the address it gave
+t_inet_lan_https() {
+    local ip
+    ip="$(nsx lan dig +short +time=5 +tries=2 example.com @192.168.1.1 | grep -E '^[0-9.]+$' | head -n 1)"
+    [ -n "$ip" ] || { echo "example.com does not resolve through the router"; return 1; }
+    nsx lan curl -fsS --max-time 30 -o /dev/null --resolve "example.com:443:$ip" https://example.com/
+}
+t_inet_isolation() {
+    local gw before after
+    gw="$(inet_gw)"
+    [ -n "$gw" ] || { echo "no default route in the container"; return 1; }
+    before="$(inet_drops)"
+    inet_blocked router "$gw" 80 || { echo "the router reached the container's gateway"; return 1; }
+    inet_blocked lan "$gw" 80 || { echo "the LAN client reached the container's gateway"; return 1; }
+    if [ -n "${BENCH_PRIVATE_PROBE:-}" ]; then
+        inet_blocked router "$BENCH_PRIVATE_PROBE" 80 || { echo "the router reached the private probe"; return 1; }
+        inet_blocked lan "$BENCH_PRIVATE_PROBE" 80 || { echo "the LAN client reached the private probe"; return 1; }
+    else
+        inet_note "no BENCH_PRIVATE_PROBE in the environment: the private probe is not tried"
+    fi
+    after="$(inet_drops)"
+    [ "$after" -gt "$before" ] || { echo "the drop counters did not rise ($before -> $after)"; return 1; }
+    inet_note "dropped by the internet filter: $before -> $after packets"
+    inet_connectable "$gw" 80 || { echo "the container itself cannot reach its gateway $gw"; return 1; }
+}
+t_inet_doh_names() {
+    local n
+    for n in example.com openwrt.org wikipedia.org; do
+        nsx lan dig +short +time=5 +tries=2 "$n" @192.168.1.1 | grep -qE '^[0-9a-f.:]+$' ||
+            { echo "$n does not resolve through the router"; return 1; }
+    done
+}
+t_inet_doh_log() { ! r 'logread -e https-dns-proxy' | grep -iE 'error|failed|invalid'; }
+# Look up names nobody looked up before, while tcpdump watches the WAN: a name that leaks past
+# the DoH proxy would appear on port 53 in clear.
+t_inet_doh_capture() {
+    local tag n count
+    tag="bench$(date +%s)$$"
+    ( nsx wan timeout 25 tcpdump -i eth0 -n -l 'udp port 53' > "$W/inet-dns-capture.txt" 2>/dev/null ) &
+    local pid=$!
+    sleep 1
+    for n in 1 2 3; do
+        nsx lan dig +short +time=5 +tries=2 "$tag-$n.example.com" @192.168.1.1 >/dev/null || true
+    done
+    wait "$pid" || true
+    count="$(awk 'NF {n++} END {print n+0}' "$W/inet-dns-capture.txt")"
+    inet_note "DNS on the WAN during the lookups: $count packets (tmp/qemu-bench/inet-dns-capture.txt)"
+    for n in 1 2 3; do
+        grep -qiF "$tag-$n.example.com" "$W/inet-dns-capture.txt" 2>/dev/null &&
+            { echo "the name $tag-$n.example.com left the WAN in clear"; return 1; }
+    done
+    if grep -qiE 'cloudflare-dns\.com|dns\.google' "$W/inet-dns-capture.txt" 2>/dev/null; then
+        inet_note "bootstrap queries on the WAN: $(grep -oiE 'cloudflare-dns\.com|dns\.google' "$W/inet-dns-capture.txt" | sort | uniq -c | tr -s ' \n' ' ')"
+    else
+        inet_note "no bootstrap query on the WAN during the lookups"
+    fi
+}
+inet_set_clock() { # $1 = unix seconds; busybox date takes @seconds, and a date string as fallback
+    r "date -u -s '@$1'" >/dev/null 2>&1 ||
+        r "date -u -s '$(date -u -d "@$1" '+%Y-%m-%d %H:%M:%S')'" >/dev/null 2>&1
+}
+# Does the router's dnsmasq get an answer (NXDOMAIN counts) for a name nobody asked before?
+# With DoH down it answers SERVFAIL instead. (nslookup always prints its server's "Address:" line,
+# so only the NXDOMAIN line tells that the query reached a resolver; example.com answers NODATA,
+# a nonexistent .com domain answers NXDOMAIN.)
+inet_names_answer() { # $1 = a label that was not used before
+    local out
+    out="$(r "nslookup nx-$1.com 127.0.0.1" 2>&1)" || true
+    case "$out" in *NXDOMAIN*) return 0 ;; esac
+    return 1
+}
+# Emulate a boot with a wrong clock: the clock first, then https-dns-proxy, then sysntpd, as
+# procd starts them. Poll for up to 300 s when names resolve again and when the clock is right.
+inet_boot_clock_case() { # $1 = the clock to set (unix seconds), $2 = a label
+    local label="$2" start t_resolve="" t_clock="" diff now tag
+    tag="$(date +%s)$$"
+    r '/etc/init.d/sysntpd stop' >/dev/null 2>&1 || true
+    r '/etc/init.d/https-dns-proxy stop' >/dev/null 2>&1 || true
+    inet_set_clock "$1" || { echo "cannot set the clock"; return 1; }
+    # a cached record of the NTP servers would hide the dead DNS (SIGHUP clears dnsmasq's cache)
+    r 'killall -HUP dnsmasq' >/dev/null 2>&1 || true
+    r '/etc/init.d/https-dns-proxy start' >/dev/null 2>&1
+    r '/etc/init.d/sysntpd start' >/dev/null 2>&1
+    start=$(date +%s)
+    while [ $(( $(date +%s) - start )) -lt 300 ]; do
+        if [ -z "$t_resolve" ] && inet_names_answer "$tag"; then
+            t_resolve=$(( $(date +%s) - start ))
+        fi
+        now="$(r 'date +%s' 2>/dev/null || true)"
+        if [ -n "$now" ]; then
+            diff=$(( now - $(date +%s) ))
+            if [ "${diff#-}" -le 2 ]; then
+                t_clock=$(( $(date +%s) - start ))
+                break
+            fi
+        fi
+        sleep 3
+    done
+    # The clock can beat the first probe (NTP needs the same resolvers): look once more.
+    if [ -n "$t_clock" ] && [ -z "$t_resolve" ] && inet_names_answer "$tag"; then
+        t_resolve=$(( $(date +%s) - start ))
+    fi
+    inet_note "clock $label: names after ${t_resolve:-never} s, the clock right after ${t_clock:-never} s"
+    if [ -z "$t_clock" ]; then
+        r 'logread | grep -E "https-dns-proxy|ntpd" | tail -n 8' || true
+        inet_set_clock "$(date +%s)" || true
+        return 1
+    fi
+    [ -n "$t_resolve" ] || { echo "names do not resolve though the clock recovered"; return 1; }
+}
+t_inet_ntp() {
+    local target start now diff
+    r '/etc/init.d/sysntpd stop' >/dev/null 2>&1 || true
+    target=$(( $(date +%s) - 3600 ))
+    inet_set_clock "$target" || { echo "cannot set the clock"; return 1; }
+    r '/etc/init.d/sysntpd start' >/dev/null 2>&1
+    start=$(date +%s)
+    while [ $(( $(date +%s) - start )) -lt 180 ]; do
+        now="$(r 'date +%s' 2>/dev/null || true)"
+        if [ -n "$now" ]; then
+            diff=$(( now - $(date +%s) ))
+            if [ "${diff#-}" -le 2 ]; then
+                inet_note "NTP: the clock was right after $(( $(date +%s) - start )) s"
+                return 0
+            fi
+        fi
+        sleep 3
+    done
+    r 'logread -e ntpd | tail -n 5' || true
+    inet_set_clock "$(date +%s)" || true
+    return 1
+}
+t_inet_clock_28d() { inet_boot_clock_case $(( $(date +%s) - 28 * 86400 )) "28 days behind"; }
+# The real update check against GitHub, with the default repository (no hidden url option).
+t_inet_fwupdate() {
+    local out
+    r '/etc/init.d/fwupdate stop' >/dev/null 2>&1 || true
+    wait_for 120 fwu_idle || true
+    r "printf \"RELEASE='v25.12.6-a5v4-r1'\nREPO=''\nCOMMIT='bench'\n\" > /etc/a5v4_release
+       uci -q delete fwupdate.settings.url; uci commit fwupdate
+       rm -rf /tmp/fwupdate; /etc/init.d/fwupdate start" >/dev/null 2>&1
+    out="$(r '/usr/libexec/fwupdate check; echo "rc=$?"; cat /tmp/fwupdate/status.json')" || true
+    printf '%s\n' "$out" | python3 -c 'import json, sys
+lines = sys.stdin.read().splitlines()
+print(lines[0])
+status = json.loads("\n".join(lines[1:]))
+ok = (status["latest"]["tag"] == sys.argv[1] and sys.argv[1] != "v25.12.6-a5v4-r1"
+      and status["update"] is True and status["error"] is None)
+print("latest", status["latest"]["tag"], "update", status["update"], "error", status["error"])
+sys.exit(0 if ok else 1)' "$INET_FWU_TAG" || { r 'cp /rom/etc/a5v4_release /etc/a5v4_release; rm -rf /tmp/fwupdate; /etc/init.d/fwupdate start' >/dev/null 2>&1; return 1; }
+    r 'cp /rom/etc/a5v4_release /etc/a5v4_release; rm -rf /tmp/fwupdate; /etc/init.d/fwupdate start' >/dev/null 2>&1
 }
 # Without a session LuCI answers with its login form (HTTP 403)
 t_luci_page() { nsx lan curl -s --max-time 60 http://192.168.1.1/cgi-bin/luci/ | grep -q 'luci_password'; }
@@ -1215,6 +1517,42 @@ if r '[ -x /etc/init.d/https-dns-proxy ]'; then
     info "memory of https-dns-proxy: $(r 'for p in $(pidof https-dns-proxy); do
         printf "%s/%s kB; " "$(sed -n "s/^RssAnon:[[:space:]]*\([0-9]*\).*/\1/p" /proc/$p/status)" "$(sed -n "s/^VmRSS:[[:space:]]*\([0-9]*\).*/\1/p" /proc/$p/status)"
     done') (private/resident per instance)"
+    if [ "$INTERNET" = 1 ]; then
+        section "Internet (--internet)"
+        if [ -n "$INET_FAIL" ]; then
+            skip "internet checks" "$INET_FAIL"
+        elif ! nsx wan curl -fsS --max-time 30 -o /dev/null https://1.1.1.1/ >/dev/null 2>&1; then
+            skip "internet checks" "the WAN side cannot reach the internet"
+        else
+            check "the router reaches a public address over HTTPS" t_inet_router_https
+            check "a LAN client reaches https://example.com through the router" t_inet_lan_https
+            check "isolation: the gateway and private networks stay unreachable, counters rise" t_inet_isolation
+            check "DoH: real names resolve through the router" t_inet_doh_names
+            check "DoH: https-dns-proxy reports no errors" t_inet_doh_log
+            check "DoH: no name of the LAN leaves the WAN in clear" t_inet_doh_capture
+            check "NTP: the clock is right within 180 s after a 1 h setback" t_inet_ntp
+            if inet_28d_applies; then
+                check "a clock 28 days behind at boot: names and the time recover" t_inet_clock_28d
+            else
+                skip "a clock 28 days behind at boot: names and the time recover" "$INET_28D_WHY"
+            fi
+            INET_FWU_TAG=""
+            INET_FWU_REPO="$(r "sed -n \"s/.*DEFAULT_REPO = '\([^']*\)'.*/\1/p\" /usr/libexec/fwupdate" | head -n 1)"
+            if [ -n "$INET_FWU_REPO" ]; then
+                INET_FWU_TAG="$(curl -fsSL --max-time 30 "https://github.com/$INET_FWU_REPO/releases/latest/download/release.json" 2>/dev/null |
+                    python3 -c 'import json, sys
+print(json.load(sys.stdin)["tag"])' 2>/dev/null)" || INET_FWU_TAG=""
+            fi
+            if [ -n "$INET_FWU_TAG" ]; then
+                check "the update check names the latest real release" t_inet_fwupdate
+            else
+                skip "the update check names the latest real release" "the container cannot fetch the real release.json"
+            fi
+            if [ -s "$W/inet-notes.txt" ]; then
+                while IFS= read -r l; do info "$l"; done < "$W/inet-notes.txt"
+            fi
+        fi
+    fi
     # The bench has no internet, so DoH cannot answer: the checks that need DNS of the internet
     # (and NTP) run with DoH turned off
     check "DoH off: dnsmasq back on the WAN's DNS, no proxy address left" t_doh_off

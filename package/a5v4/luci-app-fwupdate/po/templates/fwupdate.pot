@@ -112,6 +112,9 @@ msgstr ""
 msgid "Skip this release"
 msgstr ""
 
+msgid "Support the project"
+msgstr ""
+
 msgid "The download failed: GitHub returned an error."
 msgstr ""
 
@@ -215,4 +218,7 @@ msgid "release page on GitHub"
 msgstr ""
 
 msgid "the release information could not be read"
+msgstr ""
+
+msgid "☕ Enjoying this build?"
 msgstr ""

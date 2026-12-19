@@ -4,7 +4,7 @@
 
 # OpenWrt 25.12.6 — Optimized Custom Build for TP-Link Archer A5 v4 / Archer C50 v4
 
-[![Download the latest release](https://img.shields.io/github/v/release/Dreyk007/openwrt-archer-a5v4-c50v4?style=for-the-badge&label=Download&color=2ea44f)](https://github.com/Dreyk007/openwrt-archer-a5v4-c50v4/releases/latest) [![Installation](https://img.shields.io/badge/Installation-0969da?style=for-the-badge)](#installation)
+[![Download the latest release](https://img.shields.io/github/v/release/Dreyk007/openwrt-archer-a5v4-c50v4?style=for-the-badge&label=Download&color=2ea44f)](https://github.com/Dreyk007/openwrt-archer-a5v4-c50v4/releases/latest) [![Installation](https://img.shields.io/badge/Installation-0969da?style=for-the-badge)](#installation) [![Support](https://img.shields.io/badge/Support-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://dreyk007.github.io/support/)
 
 **Which file to download:** there is one firmware file,
 `openwrt-ramips-mt76x8-tplink_archer-c50-v4-squashfs-sysupgrade.bin`.
@@ -39,7 +39,7 @@ Archer A5 v4** (also v4.2 and v4.20) **and Archer C50 v4**, one device with one 
 **Contents:** [Highlights](#highlights) · [Installation](#installation) · [Key changes](#key-changes) ·
 [What the build leaves out](#what-the-build-leaves-out) · [Flash and RAM](#flash-and-ram) · [Firmware updates](#firmware-updates) · [Setting up](#setting-up) ·
 [Pre-installed packages](#pre-installed-packages) · [Sent upstream](#sent-upstream) · [Building](BUILDING.md) ·
-[Research and measurements](RESEARCH.md)
+[Research and measurements](RESEARCH.md) · [Support the Project](#support-the-project)
 
 ---
 
@@ -145,6 +145,9 @@ At power-on, the bootloader of the router can load a firmware from a computer ov
      [section B](#b-from-openwrt).
    * **With your own file** the router already runs this build: open `http://192.168.1.1` (user `root`, no password), and set a
      root password and the Wi-Fi password.
+
+<p align="center">❤️ Installed and everything works?</p>
+<p align="center"><a href="https://dreyk007.github.io/support/"><img src="https://img.shields.io/badge/Support_the_project-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Support the project"></a></p>
 
 ### B. From OpenWrt
 From any OpenWrt version, official or another build, **without keeping the settings**: the settings of another firmware do not fit
@@ -614,6 +617,13 @@ For developers: [UPGRADING.md](UPGRADING.md) lists the files of OpenWrt that thi
 new OpenWrt release.
 
 ---
+
+## <a id="support-the-project"></a>❤️ Support the Project
+
+<div align="center"><table><tr><td align="center">
+<p align="center">If this build is useful to you, you can support its development. Thank you!</p>
+<p align="center"><a href="https://dreyk007.github.io/support/"><img src="https://img.shields.io/badge/Support_the_project-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Support the project" width="248"></a></p>
+</td></tr></table></div>
 
 ## About OpenWrt Project
 

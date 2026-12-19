@@ -181,9 +181,11 @@ jobs:
           if [ -n "$prev" ]; then
             gh release download "$prev" --repo "$GITHUB_REPOSITORY" --pattern release.json --output prev-release.json 2> /dev/null || true
           fi
+          support_url="$(sed -n 's/^CONFIG_FWUPDATE_SUPPORT_URL="\(.*\)"$/\1/p' a5v4.config)"
           python3 .github/scripts/a5v4-release-json.py --tag "$tag" --commit "$GITHUB_SHA" --repo-url "$url" \
             --image "release/$image" --prev-tag "$prev" --prev-json prev-release.json \
-            --upgrade "$UPGRADE" --note-en "$NOTE_EN" --note-ru "$NOTE_RU" --upgrade-url "$UPGRADE_URL" > release/release.json
+            --upgrade "$UPGRADE" --note-en "$NOTE_EN" --note-ru "$NOTE_RU" --upgrade-url "$UPGRADE_URL" \
+            --support-url "$support_url" > release/release.json
           (cd release && sha256sum -b -- * > ../sha256sums && mv ../sha256sums .)
 
           # GitHub lists the assets below the notes, so the notes start with the direct link to

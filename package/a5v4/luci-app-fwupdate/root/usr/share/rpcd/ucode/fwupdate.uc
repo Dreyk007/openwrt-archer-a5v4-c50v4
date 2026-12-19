@@ -9,6 +9,8 @@ import { readfile, stat, access, unlink } from 'fs';
 import { cursor } from 'uci';
 
 const DIR = '/tmp/fwupdate';
+// the build values: the default support link
+const BUILD = '/usr/share/fwupdate/build.json';
 const IMAGE = DIR + '/firmware.bin';
 const CHECKING = DIR + '/checking';
 // a check or a download that has not finished after this long has died; the script keeps the
@@ -51,8 +53,31 @@ function downloading() {
 	return dl && dl.state == 'downloading' && time() - dl.started < STALE;
 }
 
+// "" hides the line, an https URL up to 200 characters without whitespace, quotes or angle
+// brackets; null for anything else
+function support_url(u) {
+	if (type(u) != 'string')
+		return null;
+	if (u == '')
+		return '';
+	if (length(u) > 200 || index(u, 'https://') != 0 || match(u, /[[:space:]"'<>]/))
+		return null;
+	return u;
+}
+
+// the support link: the one of the last release.json when it named one, else the build's,
+// else none
+function support(st) {
+	const u = (type(st) == 'object' && ('support' in st)) ? support_url(st.support) : null;
+	if (u != null)
+		return u;
+	const b = read_json(BUILD);
+	return ((type(b) == 'object') ? support_url(b.support) : null) || '';
+}
+
 function status() {
 	const c = cursor();
+	const st = read_json(DIR + '/status.json');
 	const dl = read_json(DIR + '/download.json');
 	if (dl && dl.state == 'downloading') {
 		const s = stat(DIR + '/firmware.part');
@@ -62,7 +87,8 @@ function status() {
 	}
 	return {
 		installed: installed(),
-		status: read_json(DIR + '/status.json'),
+		support: support(st),
+		status: st,
 		download: dl,
 		checking: running(CHECKING),
 		settings: {

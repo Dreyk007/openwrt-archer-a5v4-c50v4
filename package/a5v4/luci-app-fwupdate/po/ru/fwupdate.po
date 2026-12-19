@@ -115,6 +115,9 @@ msgstr "Показывает уведомление на странице «Об
 msgid "Skip this release"
 msgstr "Пропустить эту версию"
 
+msgid "Support the project"
+msgstr "Поддержите проект"
+
 msgid "The download failed: GitHub returned an error."
 msgstr "Загрузка не удалась: GitHub вернул ошибку."
 
@@ -219,3 +222,6 @@ msgstr "страница версии на GitHub"
 
 msgid "the release information could not be read"
 msgstr "не удалось прочитать сведения о версии"
+
+msgid "☕ Enjoying this build?"
+msgstr "☕ Нравится сборка?"

@@ -52,6 +52,16 @@ function mb(bytes) {
 	return (bytes / 1048576).toFixed(1);
 }
 
+/* the support link line under the page description, '' when there is no link */
+function supportLine(url) {
+	if (!url)
+		return '';
+	return E('div', { 'class': 'cbi-map-descr' }, [
+		_('☕ Enjoying this build?'), ' ',
+		E('a', { 'href': url, 'target': '_blank', 'rel': 'noreferrer' }, _('Support the project'))
+	]);
+}
+
 function checkError(e) {
 	if (e == 'network')
 		return _('no connection to GitHub');
@@ -120,6 +130,7 @@ return view.extend({
 					E('p', _('New releases of this build are published on GitHub. The router looks for them and can install them from this page.')),
 					E('p', _('An update with "Keep settings" keeps the settings, as System → Backup / Flash Firmware does. The build has no package manager, so the update brings everything else with the new firmware.'))
 				]),
+				supportLine(data.support),
 				E('div', { 'class': 'cbi-section' }, [ E('h3', _('Installed firmware')), E('div', { 'id': 'fwupdate-installed' }) ]),
 				E('div', { 'class': 'cbi-section', 'id': 'fwupdate-release' }),
 				mapNode

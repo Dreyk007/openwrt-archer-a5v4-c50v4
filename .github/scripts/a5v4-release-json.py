@@ -51,6 +51,9 @@ def main():
     p.add_argument('--note-ru', default='')
     p.add_argument('--upgrade-url', default='')
     p.add_argument('--date', default='', help='ISO 8601, default: now')
+    p.add_argument('--support-url', default=None,
+                   help='the support link in release.json; empty hides the line; '
+                        'not given: no support field')
     a = p.parse_args()
 
     m = TAG_RE.match(a.tag)
@@ -58,6 +61,9 @@ def main():
         sys.exit(f'unexpected tag {a.tag!r}')
     if a.upgrade != 'auto' and not (a.note_en.strip() and a.note_ru.strip()):
         sys.exit(f'upgrade={a.upgrade} needs an English and a Russian note')
+    if (a.support_url is not None and a.support_url != '' and
+            not re.fullmatch(r'https://\S+', a.support_url)):
+        sys.exit(f'unexpected support url {a.support_url!r}')
 
     date = a.date or datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     name = os.path.basename(a.image)
@@ -96,6 +102,8 @@ def main():
         },
         'releases': releases[:KEEP_RELEASES],
     }
+    if a.support_url is not None:
+        info['support'] = {'url': a.support_url}
     json.dump(info, sys.stdout, ensure_ascii=False, indent=1)
     sys.stdout.write('\n')
 

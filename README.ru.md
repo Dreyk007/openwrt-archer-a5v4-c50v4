@@ -4,7 +4,7 @@
 
 # OpenWrt 25.12.6 — оптимизированная сборка для TP-Link Archer A5 v4 / Archer C50 v4
 
-[![Скачать последний релиз](https://img.shields.io/github/v/release/Dreyk007/openwrt-archer-a5v4-c50v4?style=for-the-badge&label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C&color=2ea44f)](https://github.com/Dreyk007/openwrt-archer-a5v4-c50v4/releases/latest) [![Установка](https://img.shields.io/badge/%D0%A3%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BA%D0%B0-0969da?style=for-the-badge)](#установка)
+[![Скачать последний релиз](https://img.shields.io/github/v/release/Dreyk007/openwrt-archer-a5v4-c50v4?style=for-the-badge&label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C&color=2ea44f)](https://github.com/Dreyk007/openwrt-archer-a5v4-c50v4/releases/latest) [![Установка](https://img.shields.io/badge/%D0%A3%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BA%D0%B0-0969da?style=for-the-badge)](#установка) [![Поддержать](https://img.shields.io/badge/%D0%9F%D0%BE%D0%B4%D0%B4%D0%B5%D1%80%D0%B6%D0%B0%D1%82%D1%8C-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://dreyk007.github.io/support/)
 
 **Какой файл скачать:** файл прошивки один —
 `openwrt-ramips-mt76x8-tplink_archer-c50-v4-squashfs-sysupgrade.bin`.
@@ -38,7 +38,7 @@
 **Содержание:** [Коротко о главном](#коротко-о-главном) · [Установка](#установка) · [Основные изменения](#основные-изменения) ·
 [Чего нет в сборке](#чего-нет-в-сборке) · [Флеш-память и ОЗУ](#флеш-память-и-озу) · [Обновления прошивки](#обновления-прошивки) · [Настройка](#настройка) ·
 [Предустановленные пакеты](#предустановленные-пакеты) · [Отправлено разработчикам](#отправлено-разработчикам) · [Сборка](BUILDING.ru.md) ·
-[Исследования и замеры](RESEARCH.md) (англ.)
+[Исследования и замеры](RESEARCH.md) (англ.) · [Поддержать проект](#поддержать-проект)
 
 ---
 
@@ -144,6 +144,9 @@
      [разделе Б](#б-с-openwrt).
    * **Со своим файлом** роутер уже работает на этой сборке: откройте `http://192.168.1.1` (пользователь `root`, без пароля) и
      задайте пароль root и пароль Wi-Fi.
+
+<p align="center">❤️ Всё установилось и работает?</p>
+<p align="center"><a href="https://dreyk007.github.io/support/"><img src="https://img.shields.io/badge/%D0%9F%D0%BE%D0%B4%D0%B4%D0%B5%D1%80%D0%B6%D0%B0%D1%82%D1%8C_%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Поддержать проект"></a></p>
 
 ### Б. С OpenWrt
 С любой версии OpenWrt, официальной или другой сборки, **без сохранения настроек**: настройки чужой прошивки этой не подходят.
@@ -623,6 +626,13 @@ travelmate подключает роутер к другой сети Wi-Fi ка
 перенос на новый релиз OpenWrt.
 
 ---
+
+## <a id="поддержать-проект"></a>❤️ Поддержать проект
+
+<div align="center"><table><tr><td align="center">
+<p align="center">Если сборка вам полезна, вы можете поддержать её развитие. Спасибо!</p>
+<p align="center"><a href="https://dreyk007.github.io/support/"><img src="https://img.shields.io/badge/%D0%9F%D0%BE%D0%B4%D0%B4%D0%B5%D1%80%D0%B6%D0%B0%D1%82%D1%8C_%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Поддержать проект" width="244"></a></p>
+</td></tr></table></div>
 
 ## О проекте OpenWrt
 

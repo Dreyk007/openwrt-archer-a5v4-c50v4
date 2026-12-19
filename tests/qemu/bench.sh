@@ -948,7 +948,7 @@ t_fwu_idle() {
 # git refuses a checkout of another owner (the bench runs as root)
 bench_git() { GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' "$@"; }
 # release.json of FWU_TAG with the last two commits as its changes, carrying over a made-up
-# release.json of r2 and r1
+# release.json of r2 and r1; arguments go to the release script (--support-url)
 fwu_release() {
     local img
     img="$FWU_SRV/releases/download/$FWU_TAG/$(basename "$FWU_IMG")"
@@ -964,7 +964,7 @@ fwu_release() {
 EOF
     bench_git python3 .github/scripts/a5v4-release-json.py --tag "$FWU_TAG" \
         --commit "$(bench_git git rev-parse HEAD)" --repo-url "$FWU_URL" --image "$img" \
-        --prev-tag HEAD~2 --prev-json "$FWU_SRV/prev-release.json" > "$FWU_SRV/release.json"
+        --prev-tag HEAD~2 --prev-json "$FWU_SRV/prev-release.json" "$@" > "$FWU_SRV/release.json"
 }
 fwu_serve() {
     nsx wan python3 -m http.server 8080 --bind 198.18.0.1 --directory "$FWU_SRV" >> "$W/fwu-srv.log" 2>&1 &
@@ -1005,6 +1005,59 @@ t_fwu_notice() {
     nsx lan curl -s --max-time 60 http://192.168.1.1/ubus -d \
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"call\",\"params\":[\"$session\",\"luci.fwupdate\",\"notice\",{}]}" \
         | grep -q "\"tag\": *\"$FWU_TAG\""
+}
+# The support link: the build's (CONFIG_FWUPDATE_SUPPORT_URL of the seed, in build.json) while
+# release.json names none; a valid one of release.json replaces it, "" hides the line, and any
+# other value (http, javascript:) is dropped, so the build's shows again
+FWU_SUPPORT="$(sed -n 's/^CONFIG_FWUPDATE_SUPPORT_URL="\(.*\)"$/\1/p' a5v4.config)"
+fwu_support_status() { # luci.fwupdate status as the update page asks it (session, ACL)
+    local session
+    session="$(luci_session)"
+    nsx lan curl -s --max-time 60 http://192.168.1.1/ubus -d \
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"call\",\"params\":[\"$session\",\"luci.fwupdate\",\"status\",{}]}"
+}
+fwu_support_is() { # <want>: luci.fwupdate status answers support == <want>
+    fwu_support_status | python3 -c 'import json, sys
+r = json.load(sys.stdin)["result"]
+s = r[1] if len(r) > 1 else {}
+if s.get("support") != sys.argv[1]:
+    print("support: %r" % s.get("support"))
+    sys.exit(1)' "$1"
+}
+t_fwu_support_build() {
+    case "$FWU_SUPPORT" in https://*) ;; *) echo "no CONFIG_FWUPDATE_SUPPORT_URL in a5v4.config"; return 1 ;; esac
+    fwu_json /usr/share/fwupdate/build.json 's["support"] == "'"$FWU_SUPPORT"'"' &&
+        fwu_json /tmp/fwupdate/status.json '"support" not in s' && fwu_support_is "$FWU_SUPPORT"
+}
+fwu_support_check() { # <url or "">: release.json with that link from the release script, then a check
+    fwu_release --support-url "$1" || return 1
+    r '/usr/libexec/fwupdate check' || return 1
+    fwu_json /tmp/fwupdate/status.json "s.get('support') == '$1'" && fwu_support_is "$1"
+}
+t_fwu_support_link() { fwu_support_check https://example.org/support/; }
+t_fwu_support_empty() { fwu_support_check ''; }
+t_fwu_support_dropped() {
+    local url
+    for url in 'http://example.org/support/' 'javascript:alert(1)'; do
+        fwu_release || return 1
+        python3 - "$FWU_SRV/release.json" "$url" <<'PY' || return 1
+import json, sys
+with open(sys.argv[1]) as f:
+    d = json.load(f)
+d['support'] = {'url': sys.argv[2]}
+with open(sys.argv[1], 'w') as f:
+    json.dump(d, f)
+PY
+        r '/usr/libexec/fwupdate check' || return 1
+        fwu_json /tmp/fwupdate/status.json '"support" not in s' || { echo "kept $url"; return 1; }
+        fwu_support_is "$FWU_SUPPORT" || return 1
+    done
+}
+# The line and its Russian translation are in the page and in fwupdate.ru.lmo
+t_fwu_support_page() {
+    r 'grep -q "Support the project" /www/luci-static/resources/view/system/fwupdate.js &&
+       grep -q "Поддержите проект" /usr/lib/lua/luci/i18n/fwupdate.ru.lmo &&
+       grep -q "Нравится сборка?" /usr/lib/lua/luci/i18n/fwupdate.ru.lmo'
 }
 # Size and SHA256 match; then sysupgrade of malta refuses the image (no platform_check_image)
 t_fwu_download_malta() {
@@ -1616,6 +1669,13 @@ else
     if fwu_serve; then
         check "update check: the newer releases with their changes and method (reset)" t_fwu_check
         check "update notice of the Overview page (LuCI rpc)" t_fwu_notice
+        check "support link of the build while release.json names none: $FWU_SUPPORT (LuCI rpc)" t_fwu_support_build
+        check "support link of release.json replaces the build's" t_fwu_support_link
+        check "an empty support link of release.json hides the line" t_fwu_support_empty
+        check "an http or javascript: support link is dropped, the build's shows again" t_fwu_support_dropped
+        check "support line of the update page and its Russian translation" t_fwu_support_page
+        fwu_release
+        r '/usr/libexec/fwupdate check' >/dev/null 2>&1
         check "download: size and SHA256 match, sysupgrade of malta refuses the image" t_fwu_download_malta
         info "sysupgrade -T of malta: $(r 'jsonfilter -i /tmp/fwupdate/download.json -e @.detail')"
         check "download: ready with a platform check that accepts it, discard frees it" t_fwu_download_ready

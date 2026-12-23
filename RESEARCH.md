@@ -19,15 +19,17 @@ The measurements, source checks and decisions behind this build. Until 2026-11-0
 
 **Source checks** (2026-10-31 and 2026-11-01): tag `v25.12.6`, the Linux stable tree at `v6.12.112`, `openwrt/mt76` master at `0936617`, the feeds pinned in `feeds.conf.default` (packages `093d551675`, luci `75a306df84`), the release files of 25.12.6 (`profiles.json`, the manifest of `ramips/mt76x8`), the OpenWrt wiki of the Archer C50 and DeviWiki.
 
-**Build environment and reference build** (2026-11-01). The container of `docker/Dockerfile` (Debian testing, host GCC 16.2.0) builds OpenWrt 25.12.6 without changes. `reference.config` is the official build configuration (`config.buildinfo` of ramips/mt76x8) reduced to this router; it keeps `ALL_KMODS`, the kernel debug information, `PKG_ASLR_PIE_REGULAR` and the LuCI set of the release. Built from source it matches the official image:
+**Build environment and reference build** (2026-11-01 and 2026-12-23). The container of `docker/Dockerfile` (Debian testing, host GCC 16.2.0) builds OpenWrt without changes. `reference.config` is the official build configuration (`config.buildinfo` of ramips/mt76x8) reduced to this router; it keeps `ALL_KMODS`, the kernel debug information, `PKG_ASLR_PIE_REGULAR` and the LuCI set of the release, and is the same for 25.12.6 and 25.12.7. Built from the plain 25.12.6 source it matches the official image. Built in this tree on 25.12.7, with the patches of this build, `-O2` and no MIPS16, the same 143 packages give an image 320 KiB larger, since the programs are built for speed ([section 5](#5-compiler-and-flags)). That build needs `a5v4-kernel.config` moved aside: the fragment turns USB off, and `ALL_KMODS` then stops at `kmod-sound-midi2` (no `snd-ump.ko`).
 
-| | Reference build | Official 25.12.6 |
-|---|---|---|
-| `sysupgrade.bin` | 5953 KiB (1663 KiB free of 7616) | 5952.3 KiB |
-| Kernel in flash | 2075 KiB | 2075 KiB (preliminary research) |
-| `root.squashfs` | 3828 KiB | |
-| Kernel in RAM (`vmlinux.elf`, text + data + bss) | 7056 KiB | 7063 KiB (preliminary research) |
-| Loadable modules in the image | 57 | |
+| | Plain 25.12.6 | Official 25.12.7 | This tree, 25.12.7 |
+|---|---|---|---|
+| `sysupgrade.bin` | 5953 KiB (1663 KiB free of 7616) | 5952.3 KiB | 6273 KiB (1343 KiB free) |
+| Kernel in flash | 2075 KiB | 2085 KiB | 2086 KiB |
+| `root.squashfs` | 3828 KiB | 3839 KiB | 4140 KiB |
+| Kernel in RAM (`vmlinux.elf`, text + data + bss) | 7056 KiB | | 7091 KiB |
+| Loadable modules in the image | 57 | | 57 |
+
+The official 25.12.6 image also has 5952.3 KiB: the images are padded to 64 KiB blocks.
 
 The build took 18 min on the build PC (24 threads, empty compiler cache); the same seed for QEMU afterwards 7 min, since both targets share the `mipsel_24kc` packages of one tree. OpenWrt rebuilds a package when its own options change, not when the toolchain or the global compiler flags do, and all GCC versions share one target staging directory: the first GCC 15 build in the tree of the reference (GCC 14) linked procd against the host's `libubox` (`file in wrong format`). `build.sh` therefore cleans the target build when these change. The kernel to measure is `build_dir/…/linux-ramips_mt76x8/vmlinux.elf`: `linux-*/vmlinux` is the last kernel built, the one of the initramfs image, with 3.8 MB of root file system in its `.init.data`.
 
@@ -1097,6 +1099,7 @@ iOS and Windows were not verified from a primary source.
 * [4pda: TP-Link Archer A5](https://4pda.to/forum/index.php?showtopic=964235): [OpenWrt installation and back to stock](https://4pda.to/forum/index.php?showtopic=964235&view=findpost&p=94344439), [full dump of an A5 v4](https://4pda.to/forum/index.php?showtopic=964235&view=findpost&p=104398753), [recovery with a programmer](https://4pda.to/forum/index.php?showtopic=964235&view=findpost&p=101421749)
 * OpenWrt Forum: [Support for Archer c50 v4](https://forum.openwrt.org/t/support-for-archer-c50-v4/20174), [Archer C50 v4 loses internet access after 20' away from the router](https://forum.openwrt.org/t/archer-c50-v4-mac80211-loses-internet-access-after-20-away-from-router-but-maintains-connection/53575), [C50 V4 upload speed issue](https://forum.openwrt.org/t/tp-link-archer-c50-v4-upload-speed-issue-almost-0-mbps/46890), [Benchmark of mt76 and the MediaTek driver](https://forum.openwrt.org/t/bechmark-results-between-mt76-open-source-and-stock-mediatek-on-mt7612e-and-mt7603e/5731), [Firmware update gone bad Archer A5 v4](https://forum.openwrt.org/t/firmware-update-gone-bad-archer-a5-v4/155969), [Hard bricked Archer A5 v4.2](https://forum.openwrt.org/t/hard-bricker-archer-a5-v4-2/222057), [Archer C50 V4 EU – Cannot install OpenWrt](https://forum.openwrt.org/t/archer-c50-v4-eu-cannot-install-openwrt/253206), [Multicast IPTV over wireless](https://forum.openwrt.org/t/multicast-iptv-over-wireless-but-without-client-isolation-possible/111776)
 * [Images, ImageBuilder and SDK of OpenWrt 25.12.6 for ramips/mt76x8](https://downloads.openwrt.org/releases/25.12.6/targets/ramips/mt76x8/)
+* [Images of OpenWrt 25.12.7 for ramips/mt76x8](https://downloads.openwrt.org/releases/25.12.7/targets/ramips/mt76x8/)
 * [openwrt/mt76](https://github.com/openwrt/mt76) (fixes after `39c960c3`)
 * OpenWrt: [GCC 15.3.0 in main](https://github.com/openwrt/openwrt/commit/97424f9c860593ad524aff84a2f982b97abfed5f), ["build: always set CONFIG_IPV6"](https://github.com/openwrt/openwrt/commit/832e7b817221d288df76b763ca12c585365db5d8), ["ramips: add support for Archer C50 v4"](https://github.com/openwrt/openwrt/commit/01dcd574a24864c10a9c4df4304a3ce0da5c11a9)
 * Linux 6.12.112: [`net/netfilter/Kconfig`](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/netfilter/Kconfig?h=v6.12.112), [`arch/mips/Kconfig`](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/arch/mips/Kconfig?h=v6.12.112)

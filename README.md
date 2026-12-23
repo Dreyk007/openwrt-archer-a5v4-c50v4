@@ -2,7 +2,7 @@
 
 ### English · [Русский](README.ru.md)
 
-# OpenWrt 25.12.6 — Optimized Custom Build for TP-Link Archer A5 v4 / Archer C50 v4
+# OpenWrt 25.12.7 — Optimized Custom Build for TP-Link Archer A5 v4 / Archer C50 v4
 
 [![Download the latest release](https://img.shields.io/github/v/release/Dreyk007/openwrt-archer-a5v4-c50v4?style=for-the-badge&label=Download&color=2ea44f)](https://github.com/Dreyk007/openwrt-archer-a5v4-c50v4/releases/latest) [![Installation](https://img.shields.io/badge/Installation-0969da?style=for-the-badge)](#installation) [![Support](https://img.shields.io/badge/Support-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://dreyk007.github.io/support/)
 
@@ -11,7 +11,7 @@
 * **From OpenWrt** it is installed as it is.
 * **From the stock firmware** it goes through the recovery file `tp_recovery.bin` ([Installation](#installation)).
 
-This repository (branch **`a5v4-25.12`**) is a fork of the stable **OpenWrt 25.12.6** release (`Linux 6.12.112`) for the **TP-Link
+This repository (branch **`a5v4-25.12`**) is a fork of the stable **OpenWrt 25.12.7** release (`Linux 6.12.122`) for the **TP-Link
 Archer A5 v4** (also v4.2 and v4.20) **and Archer C50 v4**, one device with one firmware:
 * **MediaTek MT7628AN:** one MIPS 24KEc core at 575 MHz, with the 2.4 GHz Wi-Fi;
 * **MT7612E** for 5 GHz;
@@ -64,12 +64,12 @@ Archer A5 v4** (also v4.2 and v4.20) **and Archer C50 v4**, one device with one 
   travelmate. Off by default ([Internet over Wi-Fi](#internet-over-wi-fi-wisp)).
 * **The internet connection:** DHCP, PPPoE, L2TP and IPv6 are built in. Before an update or a reboot the router closes its PPPoE
   session, so the ISP lets it log in again at once ([Internet connection](#internet-connection),
-  [section 7](#7-fixes-ahead-of-openwrt-25127)).
-* **Safer defaults** ([section 6](#6-firewall-and-services), [section 7](#7-fixes-ahead-of-openwrt-25127)):
+  [section 7](#7-fixes-not-in-openwrt-25127)).
+* **Safer defaults** ([section 6](#6-firewall-and-services), [section 7](#7-fixes-not-in-openwrt-25127)):
   * WPA2/WPA3 on 5 GHz;
   * a firewall that gives no answer on closed ports;
   * SSH only in the LAN;
-  * security fixes ahead of OpenWrt 25.12.7.
+  * fixes that OpenWrt 25.12.7 does not have.
 * **No LAN traffic leaks through the WAN port while the router boots.** OpenWrt has this fault on this switch
   ([section 5](#5-network-stack)).
 * **Recovery after an ISP outage:** when the link on the WAN port comes back, the router asks for a new address within 15 s
@@ -168,7 +168,7 @@ this one. An upgrade from 19.07 with the settings kept has left routers without 
    * The password is the root password of this router; right after an installation of OpenWrt there is none.
    * Paste one block of commands at a time. If the last line stays at the prompt after pasting, press Enter.
 2. **Download the image on the router and check it** (the last command must print `OK`). Official OpenWrt has no `curl`, and its
-   `wget` currently cannot download from GitHub. Install `curl` first: `apk update && apk add curl` on OpenWrt 25.12, or
+   `wget` before 25.12.7 cannot download from GitHub. Install `curl` first: `apk update && apk add curl` on OpenWrt 25.12, or
    `opkg update && opkg install curl` on older versions.
    ```sh
    cd /tmp
@@ -252,8 +252,8 @@ The measurements behind the changes are in [RESEARCH.md](RESEARCH.md).
   * The modules the router always loads are built in.
   * Unused functions are left out: USB, debugfs, BPF, magic SysRq, multipath routing, seccomp.
   * The kernel exports only the symbols its modules use.
-* **The result:** even with `-O2` the kernel takes 6432 KiB of RAM instead of the official 7063 KiB, and 1920 KiB of flash instead of
-  2075 KiB.
+* **The result:** even with `-O2` the kernel takes 6457 KiB of RAM instead of the 7091 KiB of the official configuration, and
+  1930 KiB of flash instead of 2085 KiB.
 * **The price:** kernel modules of the official repository do not load, and a new module needs a new firmware.
 
 Details: [RESEARCH.md](RESEARCH.md#3-size-of-the-kernel).
@@ -376,36 +376,24 @@ Details: [RESEARCH.md](RESEARCH.md#8-routing-acceleration-and-iptv), [the tests]
 
 Details: [RESEARCH.md](RESEARCH.md#9-kernel-hardening).
 
-### 7. Fixes Ahead of OpenWrt 25.12.7
-* **The web server of LuCI** (uhttpd): two security advisories. Requests were parsed past the bytes received, and one address
-  could take all the slots of the web interface.
-* **libubox:** a read beyond a buffer in its JSON code.
-* **musl, CVE-2026-107891:** integer overflows in regular expressions.
-* **The root certificate "emSign ECC Root CA – G3"** is no longer trusted: it issued certificates with keys anyone can recover.
-* **dnsmasq:** the security fixes of its author, among them memory errors in the processing of DNS and DHCPv6 and a leak that
-  made poisoning of the DNS cache easier. Large hosts files load in seconds instead of minutes.
-* **mbedtls,** the TLS library of the encrypted DNS: security fixes of TLS 1.2 and 1.3, among them a client that accepted the
-  version of TLS 1.3 in an answer of TLS 1.2, and resources lost when a connection fails.
-* **The DHCP client of the WAN** (busybox): a short DHCP packet from the ISP's network could crash it (CVE-2026-88833). The same
-  update fixes reads past the end of a buffer in `nslookup` and `awk`, and `tar` no longer creates a link through a symbolic link
-  that points out of the folder it unpacks into (CVE-2026-108119).
+### 7. Fixes Not in OpenWrt 25.12.7
 * **No DNS of the ISP after a reboot:** until the encrypted DNS was up, the router sent every lookup of the first seconds after a
   reboot to the ISP's DNS servers. Now it keeps the encrypted DNS settings across the reboot, as it already did across a power cut.
-* **Linux kernel, CVE-2026-98432:** a TCP connection to the router with crafted IPv4 options could corrupt kernel memory. This needs
-  two CPU cores, so on this router it is practically unreachable; the fix is two lines.
 * **No kernel panic when a packet comes back in a state the kernel does not expect** (reported with zapret and with L2TP): the
   packet is dropped, and the kernel log shows a warning once.
 * **PPPoE at an update or a reboot:** the router now closes its session first (PADT), so an ISP that allows one session per login
   accepts the next login at once. Before, pppd was stopped before it could close the session, and such an ISP could refuse the
   router after the reboot. Checked against the emulated ISP of the test bench.
-* **PPP and PPPoE in the kernel:** four fixes from the mainline kernel, among them a socket reused while it was still in use and a
-  stale pointer in the PPP compression code.
 * **Software flow offloading:** three fixes from the mainline kernel, for TCP connections that are closing and for the checksum of
   packets in PPPoE or VLAN.
-* **hostapd:** no crash when the Wi-Fi settings are reloaded. The crash took every network of both radios down until Wi-Fi
-  restarted.
 * **Encrypted DNS (https-dns-proxy):** while the internet connection is down, the proxies no longer exit and restart every few
   seconds; they keep running and answer as soon as the connection is back.
+* **ppp 2.5.5,** the program behind PPPoE and L2TP, instead of 2.5.2: security fixes, among them writes and reads outside its
+  buffers when it handles packets.
+* **IPv6 over PPPoE:** no second IPv6 client starts next to a DHCPv6 interface that you set up yourself. Before, that client could
+  not run beside yours and restarted several times a second.
+* **Wi-Fi:** a device that joins again right after it was disconnected is no longer dropped by the late confirmation of that
+  disconnect. The fixes of the Wi-Fi driver are in [section 4](#4-wi-fi).
 
 ### 8. How the Defaults Are Applied
 * **Once per configuration.**
@@ -424,7 +412,7 @@ Details: [RESEARCH.md](RESEARCH.md#9-kernel-hardening).
 
 ## What the Build Leaves Out
 
-Against the official image of OpenWrt 25.12.6 for this router:
+Against the official image of OpenWrt 25.12.7 for this router:
 
 | Left out | What it means |
 |---|---|
@@ -446,7 +434,7 @@ Details: [RESEARCH.md](RESEARCH.md#10-what-the-image-leaves-out).
 ## Flash and RAM
 * **Flash, 8 MiB:** the bootloaders and the factory data, and 7616 KiB for the firmware.
   * The image takes 6465 KiB, which leaves **1151 KiB for the settings**.
-  * The official image of 25.12.6 takes 5952 KiB and leaves 1664 KiB, but packages installed later also have to fit there.
+  * The official image of 25.12.7 takes 5952 KiB and leaves 1664 KiB, but packages installed later also have to fit there.
 * **RAM, 64 MiB:** after the kernel, 58.6 MB are left for the system.
   * At idle 16–20 MB are available.
   * In a peak test (a 6 MB file in `/tmp`, 2000 DNS lookups and LuCI at once) the available memory never went below 11 MB.
@@ -471,7 +459,7 @@ and installs the update with one button, with or without the settings.
   has the firmware and 6 MB more available. Otherwise the page says how much is available and needed: restart the router and try
   again, or install the update by hand ([section C](#c-updating-this-build)). *Cancel* in the last dialog frees the memory again.
 
-The Overview page shows the release in the firmware version, e.g. *OpenWrt 25.12.6 r33311-981c978eff a5v4-r1*: name it when
+The Overview page shows the release in the firmware version, e.g. *OpenWrt 25.12.7 r33553-be3d18fc70 a5v4-r1*: name it when
 you report a problem.
 
 A firmware built by yourself has no release number: its update page shows the latest release without telling whether it is
@@ -494,6 +482,7 @@ newer.
 
   The L2TP programs start only while such an interface exists. It was checked against a test server; reports with real ISPs are
   welcome.
+* **PPTP is not supported:** the protocol is outdated and insecure.
 * **IPv6:** if the ISP offers it, the router gets it on `wan6` and hands it on to the LAN. The LAN has local IPv6 addresses either
   way. This was tested in emulation.
 * **The MAC address of the WAN**, for ISPs that bind a contract to one: *Network → Interfaces* → *Devices* → `eth0.2` →
@@ -593,9 +582,9 @@ version.
   [openwrt/openwrt#26995](https://github.com/openwrt/openwrt/pull/26995), a fifth less CPU per Mbit/s on the cable.
 * **Encrypted DNS** left the addresses of its proxies in the DNS settings after it was stopped or turned off. Our
   [openwrt/packages#31416](https://github.com/openwrt/packages/pull/31416) was closed in favour of the same fix by another author,
-  sent to the package's repository ([mossdef-org/https-dns-proxy#13](https://github.com/mossdef-org/https-dns-proxy/pull/13)).
-* **IPTV through igmpproxy** forwarded no stream to the LAN with the package's default settings:
-  [openwrt/packages#31417](https://github.com/openwrt/packages/pull/31417). The image of this build has no IPTV.
+  now merged into the package's repository ([mossdef-org/https-dns-proxy#13](https://github.com/mossdef-org/https-dns-proxy/pull/13)).
+* **IPTV through igmpproxy** forwarded no stream to the LAN with the package's default settings; the fix is merged into the package
+  ([openwrt/packages#31871](https://github.com/openwrt/packages/pull/31871), igmpproxy 0.5). The image of this build has no IPTV.
 * **Tested for other authors:** a more precise signal strength of 2.4 GHz clients
   ([openwrt/mt76#1136](https://github.com/openwrt/mt76/pull/1136), in this build) and a fix for routers whose PCIe has no MSI
   interrupts, as here ([openwrt/mt76#1138](https://github.com/openwrt/mt76/pull/1138)). The LAN traffic that leaks through the
@@ -604,8 +593,8 @@ version.
 * **From the sibling build [openwrt-ax3200](https://github.com/Dreyk007/openwrt-ax3200), carried here too:** the PPPoE fix of
   the kernel is in OpenWrt 25.12 ([openwrt/openwrt#26994](https://github.com/openwrt/openwrt/pull/26994)); the PPPoE session
   closes before an update or a reboot ([openwrt/netifd#116](https://github.com/openwrt/netifd/pull/116)); after a reboot no DNS
-  queries go to the ISP until the encrypted DNS starts
-  ([mossdef-org/https-dns-proxy#16](https://github.com/mossdef-org/https-dns-proxy/pull/16)).
+  queries go to the ISP until the encrypted DNS starts (merged in
+  [mossdef-org/https-dns-proxy#16](https://github.com/mossdef-org/https-dns-proxy/pull/16)).
 
 ---
 

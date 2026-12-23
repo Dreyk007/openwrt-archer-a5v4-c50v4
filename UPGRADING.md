@@ -2,14 +2,14 @@
 
 This document describes how to move the `a5v4-25.12` branch of this repository to a new OpenWrt release:
 
-* [Minor release](#2-minor-release-eg-25126--25127) — a new point release of the same series (e.g. 25.12.6 → 25.12.7). Done by **merging** the new upstream tag.
+* [Minor release](#2-minor-release-eg-25127--25128) — a new point release of the same series (e.g. 25.12.7 → 25.12.8). Done by **merging** the new upstream tag.
 * [Major release](#3-major-release-eg-2512--26xx) — a new release series (e.g. 25.12 → 26.xx). Done by creating a **new branch** from the new upstream tag and **porting** (cherry-picking) the fork's commits.
 
 Before an update, go through [1.2](#12-carried-until-upstream-has-it): the fork's copies to drop once upstream has the fix.
 
 Unlike the AX3200 build this one does not use the official package repository or its kernel modules, so there is no vermagic to follow and no kernel configuration parity to keep. Instead, every update has to keep the kernel configuration of this build intact ([2.5](#25-build-and-check-the-kernel-configuration)), pass the QEMU bench and fit the flash and RAM budget ([Appendix B](#appendix-b-flash-and-ram-budget-check)).
 
-**Contents:** [1. What the branch consists of](#1-what-the-branch-consists-of) · [2. Minor release](#2-minor-release-eg-25126--25127) · [3. Major release](#3-major-release-eg-2512--26xx) · [Appendix A](#appendix-a-simulating-a-merge-without-touching-the-working-tree) · [Appendix B](#appendix-b-flash-and-ram-budget-check) · [Appendix C](#appendix-c-on-device-verification) · [Appendix D](#appendix-d-changes-of-openwrt-ax3200)
+**Contents:** [1. What the branch consists of](#1-what-the-branch-consists-of) · [2. Minor release](#2-minor-release-eg-25127--25128) · [3. Major release](#3-major-release-eg-2512--26xx) · [Appendix A](#appendix-a-simulating-a-merge-without-touching-the-working-tree) · [Appendix B](#appendix-b-flash-and-ram-budget-check) · [Appendix C](#appendix-c-on-device-verification) · [Appendix D](#appendix-d-changes-of-openwrt-ax3200)
 
 ---
 
@@ -33,10 +33,10 @@ Release tags of this build follow the scheme `v<openwrt-version>-a5v4-r<N>`, e.g
 
 ## 1. What the Branch Consists Of
 
-`a5v4-25.12` = upstream release tag **`v25.12.6`** **+** the initial commit of the GitHub repository (merged once with `--allow-unrelated-histories`) **+** this build's commits.
+`a5v4-25.12` = upstream release tag **`v25.12.7`** **+** the initial commit of the GitHub repository (merged once with `--allow-unrelated-histories`) **+** this build's commits.
 
 ```bash
-BASE=v25.12.6                                                 # upstream tag the branch is based on
+BASE=v25.12.7                                                 # upstream tag the branch is based on
 git log --oneline --no-merges $BASE..a5v4-25.12               # this build's commits
 git log --oneline --first-parent $BASE..a5v4-25.12            # including the merges
 ```
@@ -54,20 +54,19 @@ Each row says what a file does, what to look for in a conflict and when to drop 
 | `a5v4-kernel.config` | Kernel fragment: the modules the image always loads built in, the approved options off ([RESEARCH.md section 3](RESEARCH.md#3-size-of-the-kernel)), `TRIM_UNUSED_KSYMS`. A new kernel can rename options: `build.sh` stops on a line missing from the final configuration ([2.5](#25-build-and-check-the-kernel-configuration)) |
 | `a5v4-ksyms.txt` | Whitelist of `TRIM_UNUSED_KSYMS`: the union of `kernel-symbols.txt` of the router and of the QEMU build. Regenerate it after a change of the kernel or a module ([2.5](#25-build-and-check-the-kernel-configuration)) |
 | `a5v4.config` | Seed of the build (`scripts/diffconfig.sh`): `reference.config` with the decisions of [RESEARCH.md section 10](RESEARCH.md#10-what-the-image-leaves-out). Re-validate it at every update ([2.4](#24-re-validate-the-seed-configuration)) |
-| `reference.config` | The official configuration of 25.12.6 (`config.buildinfo` of ramips/mt76x8) reduced to `tplink_archer-c50-v4`: the reference for size comparisons. Replace it with the one of the new release |
-| `files/etc/uci-defaults/99-a5v4-defaults` | First-boot defaults, once per configuration (markers in `/etc/config/a5v4`): flow offloading, `drop_invalid`, SSH on the LAN only, the WAN zone dropping, the NTP server and its DHCP option 42 (`a5v4.defaults.ntp_dhcp`); DoH (`a5v4.defaults.doh`) and the ACS presets (`a5v4.defaults.acs`) under markers of their own. On every flash: the release after the version in `/usr/lib/os-release`. Depends on the UCI options it sets ([3.6](#36-re-validate-every-assumption-of-this-build), item 13) |
+| `reference.config` | The official configuration of 25.12.7 (`config.buildinfo` of ramips/mt76x8) reduced to `tplink_archer-c50-v4`: the reference for size comparisons. Replace it with the one of the new release (its content was the same in 25.12.6) |
+| `files/etc/uci-defaults/99-a5v4-defaults` | First-boot defaults, once per configuration (markers in `/etc/config/a5v4`): flow offloading, `drop_invalid`, SSH on the LAN only, the WAN zone dropping, the NTP server and its DHCP option 42 (`a5v4.defaults.ntp_dhcp`); DoH (`a5v4.defaults.doh`) and the ACS presets (`a5v4.defaults.acs`) under markers of their own. On every flash: the release after the version in `/usr/lib/os-release`, and the group and other write permissions taken away from `/etc/dropbear` and `/etc/dropbear/authorized_keys` when the file exists, which dropbear 2026.95 refuses for root's key login (the earlier builds accepted such a file). Depends on the UCI options it sets ([3.6](#36-re-validate-every-assumption-of-this-build), item 13) |
 | `files/etc/init.d/a5v4-threaded-napi` | Threaded NAPI on `eth0` at every boot (`START=11`); `a5v4.network.threaded_napi '0'` turns it off. An init script because the built-in driver creates `eth0` before procd starts ([RESEARCH.md section 12](RESEARCH.md#12-tests-on-the-router)). Drop it when netifd gets an option for threaded NAPI |
 | `files/etc/init.d/a5v4-wan-watch`, `files/usr/libexec/a5v4-wan-watch` | Restarts the WAN interfaces when the WAN switch port gets its link back ([RESEARCH.md section 18](RESEARCH.md#18-wan-link-watch)); `a5v4.network.wan_watch '0'` turns it off; idle when `wan` is no switch VLAN. Depends on `swconfig` and `/etc/board.json` ([3.6](#36-re-validate-every-assumption-of-this-build), item 19). Drop it when `mt76x8` moves to DSA |
 | `files/etc/config/watchcat` | An empty watchcat configuration in place of the package's rule (a reboot after 6 h without a reply from 8.8.8.8): nothing runs until a rule is added in LuCI ([RESEARCH.md section 10](RESEARCH.md#10-what-the-image-leaves-out)). Compare it with the package's `watchcat.config` at every update |
 | `target/linux/generic/hack-6.12/601-net-leave-GRO-off-on-new-network-devices.patch` | Every new network device starts without GRO; netifd's `gro '1'` or `ethtool` turns it on ([RESEARCH.md section 12](RESEARCH.md#12-tests-on-the-router)). Refresh it when `register_netdevice()` changes. A choice of this build, not for upstream |
 | `target/linux/ramips/patches-6.12/950-*.patch` | `spi-mt7621`: the test clocks `test_speed_hz` and `test_read_speed_hz` (0, the default, changes nothing), to try a faster flash clock with `tests/router/spitest.sh`. Refresh it when the driver changes |
 | `target/linux/ramips/patches-6.12/951-*.patch` | spi-nor: `openwrt,fast-frequencies` of the flash node; the chip keeps the first clock at which a read check at boot passes, `dmesg` logs the chip and its clock. Depends on `spi_nor_probe()` ([3.6](#36-re-validate-every-assumption-of-this-build), item 16); not for upstream as it is |
-| `target/linux/ramips/patches-6.12/977-*.patch` | ipv4: `kfree_rcu` for `inet_opt` and `ireq_opt`, from Linux 6.12.113. Drop it with 6.12.113 (25.12.7) |
 | `target/linux/ramips/patches-6.12/978-*.patch` | net/skbuff: `pskb_expand_head()` warns and fails instead of `BUG()` on bad arguments (net-next `c7d8bc3dd511`). Drop it on a kernel that has the commit (1.2) |
-| `target/linux/ramips/patches-6.12/979-*.patch` … `983-*.patch` | Five ppp and pppoe fixes of Linux mainline, from openwrt-ax3200 `ce9b12a1f3`; each patch names its commit. Drop each on a kernel that has it (1.2) |
+| `target/linux/ramips/patches-6.12/983-*.patch` | pppoe: hash the session address a word at a time (Linux mainline `ff393252f99f`), from openwrt-ax3200 `ce9b12a1f3`. Drop it on a kernel that has its commit (1.2) |
 | `target/linux/ramips/patches-6.12/984-*.patch` | `generic/pending-6.12/650` (PPPoE GRO) brought to the version of Linux v7.2 (`55a5d8fca836`), from openwrt-ax3200 `009e2f2b61`. Drop it with `650` on a kernel that has the commit |
-| `target/linux/ramips/patches-6.12/985-*.patch` … `987-*.patch` | Flowtable fixes of Linux mainline, from openwrt-ax3200 `3498978777`: MAXACK cleared when a TCP flow leaves the fast path, the CLOSING state, the checksum after a popped VLAN or PPPoE header. Drop each on a kernel that has its commit (1.2) |
-| `package/kernel/mt76/patches/0300-*.patch` … `0322-*.patch` | `0300`–`0321`: fixes of `openwrt/mt76` master for mt7603, mt76x02/mt76x2 and the common code, each with `cherry picked from commit …`; `0322`: the own fix of the mt7603 dynamic sensitivity ([RESEARCH.md section 6](RESEARCH.md#6-wi-fi-driver-fixes-from-mt76-master)). Drop each one the mt76 of a release contains ([2.2](#22-merge-the-new-tag)) |
+| `target/linux/ramips/patches-6.12/985-*.patch` … `987-*.patch` | Flowtable fixes of Linux mainline, from openwrt-ax3200 `3498978777`: MAXACK cleared when a TCP flow leaves the fast path, the CLOSING state, the checksum after a popped VLAN or PPPoE header. `986` follows the timeout rework of 6.12.113 (`nf_ct_refresh(ct, timeout)`) and keeps `NF_FLOW_CLOSING` at the end of `nf_flow_flags`. Drop each on a kernel that has its commit (1.2) |
+| `package/kernel/mt76/patches/0300-*.patch` … `0322-*.patch` | `0300`–`0321`: fixes of `openwrt/mt76` master for mt7603, mt76x02/mt76x2 and the common code, each with `cherry picked from commit …`; `0322`: the own fix of the mt7603 dynamic sensitivity ([RESEARCH.md section 6](RESEARCH.md#6-wi-fi-driver-fixes-from-mt76-master)). OpenWrt's own `0300` patch of 25.12.7 (mt7915) sits next to our `0300`; our series still applies at fuzz 0 on `39c960c3` (2.2). Drop each one the mt76 of a release contains ([2.2](#22-merge-the-new-tag)) |
 | `package/kernel/mt76/patches/0324-*.patch` … `0327-*.patch` | `0324` (EDCA after a slot time change) and `0325` (RSSI from RCPI): open pull requests of `openwrt/mt76`, named in the patches. `0326`, `0327` own: the parameter `delay_int` of `mt76x02_lib` and `mt7603e`, delay interrupts of the WPDMA, on by default ([RESEARCH.md section 12](RESEARCH.md#12-tests-on-the-router)). Drop `0324` and `0325` when mt76 has them; `0326` and `0327` need `param_ops_uint` in `a5v4-ksyms.txt` |
 | `package/kernel/mt76/patches/0328-*.patch` … `0331-*.patch` | Own: fewer register reads in the 5 GHz TX path of `mt76x02`, one bit each of the parameter `tx_opt` (`0xf` by default, `0` turns all off; [RESEARCH.md section 12](RESEARCH.md#12-tests-on-the-router)). `0329` also touches the common `dma.c`. Drop each when mt76 has it (1.2) |
 | `package/kernel/mt76/patches/0334-*.patch` | Own: `mt76_sw_scan()` clears the survey of the operating channel, so that ACS compares the channels fairly ([RESEARCH.md section 19](RESEARCH.md#19-automatic-channel-selection)). Drop it when mt76 has it (1.2) |
@@ -75,12 +74,11 @@ Each row says what a file does, what to look for in a conflict and when to drop 
 | `package/kernel/mt76/patches/0346-*.patch` … `0355-*.patch` | Ten fixes of `openwrt/mt76` master after `10be1829` (`0346`–`0350`) and of Felix Fietkau's `pending` branch (`0351`–`0355`, which he rebases): the MT7603 dead-broadcast recovery, a NULL check in `mt76_tx()`, two out-of-bounds reads in mt7603, an MTD reference leak, the RX PN state of a pairwise key, the group PN check of the mt76x02 station interface, and stale TX status fields ([RESEARCH.md section 6](RESEARCH.md#6-wi-fi-driver-fixes-from-mt76-master)). `[adapted: …]` marks `0348` and `0354` with 25.12 context. Drop each one the mt76 of a release contains; the pending ones by their subject ([1.2](#12-carried-until-upstream-has-it)) |
 | `package/network/services/hostapd/patches/471-*.patch` | One log line per missing survey field per ACS run instead of one per survey call (both radios report no noise floor). Extends OpenWrt's `470-survey_data_fallback.patch`: check it against `470` on hostapd updates |
 | `package/network/services/hostapd/patches/472-*.patch` | `acs_scan_duration` (ms, `0` changes nothing): the dwell of the ACS scans, passed to mac80211 as an advisory measurement duration ([RESEARCH.md section 19](RESEARCH.md#19-automatic-channel-selection)). Check `driver.h`, `driver_nl80211_scan.c` and `wpa_supplicant/scan.c` on hostapd updates |
-| `package/network/services/hostapd/patches/923-*.patch` | A late TX status of a Deauth or Disassoc frame no longer runs its callback again. OpenWrt main `e8e130a85f50`, from openwrt-ax3200 `f22129b8b0`; `PKG_RELEASE` 7. Drop it when the hostapd of the build has it (1.2) |
+| `package/network/services/hostapd/patches/923-*.patch` | A late TX status of a Deauth or Disassoc frame no longer runs its callback again. OpenWrt main `e8e130a85f50`, from openwrt-ax3200 `f22129b8b0`; `PKG_RELEASE` 12. Drop it when the hostapd of the build has it (1.2) |
 | `package/network/config/netifd/patches/0001-*.patch` … `0006-*.patch` | Six netifd commits of 2026-10 of OpenWrt main, from openwrt-ax3200 `932916d06d`: netifd stops its helpers on exit, so pppd ends the PPPoE session and the DHCP clients release their leases before a sysupgrade. `PKG_RELEASE` 3. Drop them with the netifd that has them (1.2) |
 | `package/a5v4/luci-app-fwupdate/` | Firmware updates from LuCI ([RESEARCH.md section 17](RESEARCH.md#17-firmware-updates-from-luci)): `/usr/libexec/fwupdate` (`check`; `download` with size, SHA256, memory and `sysupgrade -T` checks), the checker `fwupdate-daemon`, the rpcd plugin `luci.fwupdate`, the page *System → Archer A5 v4 / C50 v4 build updates* and the notice on the Overview page. The page shows one line with the project's support link under its description: the one of the last `release.json` when it names a valid one (`support.url`: https, at most 200 characters, no whitespace, `"`, `'`, `<`, `>`; `""` hides the line), else the build's `CONFIG_FWUPDATE_SUPPORT_URL` (the package's menuconfig option, set in `a5v4.config`; the build stops when it is neither empty nor `https://…`), which the package writes to `/usr/share/fwupdate/build.json`. Depends on LuCI's Overview includes, `validate_firmware_image` and `sysupgrade -T` ([3.6](#36-re-validate-every-assumption-of-this-build), item 18) |
 | `package/utils/a5v4-diag/Makefile` | The tools of the debug image: `kprof` and `udpblast` from `tests/router`, the scripts of `tests/router` in `/usr/share/a5v4-diag`. Only `build.sh --dev` selects it |
-| `feeds-patches/luci/0001-*.patch` | The commit `0ffd555907` of LuCI `openwrt-25.12`: *Exclude DFS channels* (`acs_exclude_dfs`) for a 5 GHz radio with the channel `auto`. Drop it once the LuCI feed is at or past that commit (1.2) |
-| `feeds-patches/luci/0002-*.patch` | On top of `0001`: *Include channels 12 and 13 in automatic channel selection* on 2.4 GHz, `retain` on both fields so that other saves keep the presets of `77_wireless`, the Russian strings. Check `CBIWifiFrequencyValue` and the `.po` context on LuCI feed updates |
+| `feeds-patches/luci/0001-*.patch` | On top of the *Exclude DFS channels* flag (`acs_exclude_dfs`) that the 25.12.7 LuCI pin carries (`0ffd555907`): *Include channels 12 and 13 in automatic channel selection* on 2.4 GHz, `retain` on both fields so that other saves keep the presets of `77_wireless`, the Russian strings. The Russian label and description of the upstream flag are filled in where the new `ru/base.po` already has their entries (a second copy is a duplicate for `msgfmt -c`). Check `CBIWifiFrequencyValue` and the `.po` context on LuCI feed updates |
 | `feeds-patches/packages/0001-*.patch` | `https-dns-proxy`: the backup of an empty dnsmasq server list is no longer taken for a missing one ([RESEARCH.md section 14](RESEARCH.md#14-encrypted-dns-doh)). Drop it with the package version that has the fix (1.2) |
 | `feeds-patches/packages/0002-*.patch` | `xl2tpd` built with `-std=gnu17` for GCC 15. Drop it once xl2tpd builds with GCC 15 as it is (1.2) |
 | `feeds-patches/packages/0003-*.patch` | `xl2tpd` not started at boot: `/lib/netifd/proto/l2tp.sh` starts it on demand (an LNS needs `/etc/init.d/xl2tpd start` in `/etc/rc.local`). Keep it while `l2tp.sh` starts xl2tpd itself ([3.6](#36-re-validate-every-assumption-of-this-build), item 5) |
@@ -106,15 +104,12 @@ Each row says what a file does, what to look for in a conflict and when to drop 
 | `target/linux/ramips/files/drivers/net/ethernet/ralink/esw_rt3050.c` | The WAN port, which `mediatek,portmap` leaves out of the LAN, stays disabled until userspace configures the switch (`wan_isolated`, `esw_apply_user_config()`). Conflicts in `esw_hw_init()`, `esw_set_port_bool()` and the ops of the driver. Drop it when the driver of a release isolates the WAN port itself (1.2) |
 | `target/linux/ramips/files/drivers/net/ethernet/ralink/mtk_eth_soc.c`, `mtk_eth_soc.h`, `ethtool.c` | `ethtool -C` sets the delay interrupt of the frame engine; 200 µs or 16 frames received and 200 µs or 32 sent by default ([RESEARCH.md section 8](RESEARCH.md#8-routing-acceleration-and-iptv)). Conflicts in `fe_handle_irq()`, `fe_poll()`, `fe_hw_init()`, `fe_open()` and `fe_stop()`. Drop it when upstream has it (1.2) or the target moves to the mainline `mtk_eth_soc` |
 | `toolchain/gcc/Config.version`, `toolchain/gcc/common.mk`, `toolchain/gcc/patches-1[345].x/` | GCC 15.3.0 by three commits of OpenWrt main (`d8458334a7`, `59c07e6053`, `97424f9c86`) and two ext-dce fixes of main (`da1e6d9daf`: `004`, `15863887fd`: `001`), all with `-x`; the seed selects GCC 15. Drop the five on a series whose default GCC has the fixes (1.2) |
-| `package/kernel/mt76/Makefile` | `PKG_RELEASE` one higher than upstream's, so that the packages with the `03xx` patches differ from the official ones. In a conflict take upstream's and raise it again |
+| `package/kernel/mt76/Makefile` | `PKG_RELEASE` above upstream's (6 against 4 in 25.12.7), so that the packages with the `03xx` patches differ from the official ones. In a conflict take upstream's version and set the release above both sides |
 | `package/kernel/mac80211/Makefile`, `package/base-files/Makefile`, `package/base-files/files/etc/uci-defaults/77_wireless` | Wi-Fi defaults at build time (`PACKAGE_MAC80211_*`, from openwrt-ax3200 `5b3ea79096`, `75f48c71a9`): both radios on, the country, SSID and password of the seed; per band the channel, width and ACS presets; WPA2 on 2.4 GHz, `sae-mixed` on 5 GHz where `hostapd -vsae` reports SAE. `77_wireless` skips a radio whose `default_radio$num.key` exists. Conflicts in the config block of `kmod-mac80211` and in `PKG_CONFIG_DEPENDS` of base-files; port them again on a new series (1.2) |
 | `feeds.conf.default` | The `amneziawg` feed ([awg-openwrt](https://github.com/Slava-Shchipunov/awg-openwrt)) pinned to a commit ([RESEARCH.md section 13](RESEARCH.md#13-vpn-wireguard-and-amneziawg)). Keep the line in a conflict; a new kernel may need a newer commit |
 | `package/kernel/linux/modules/netsupport.mk` | `kmod-wireguard`, `kmod-l2tp` and `kmod-pppol2tp` without `AUTOLOAD`: they load when a tunnel needs them. Conflicts when upstream edits these `KernelPackage` blocks |
-| `package/network/services/ppp/` | ppp 2.5.5 of OpenWrt main without its ujail, from openwrt-ax3200 `b30c1b59ae`; `files/ppp.sh` quotes `reqprefix` and `ip6table` (`10005f1b6e`), `files/lib/netifd/ppp6-up` adds no `<iface>_6` next to a DHCPv6 interface (`d428012732`). `PKG_RELEASE` 3. Conflicts when upstream changes ppp (1.2) |
-| `package/network/services/hostapd/src/src/ap/ucode.c` | `set_bss_order()` returns null for a BSS that is gone instead of crashing hostapd (OpenWrt main, PR #26635, from openwrt-ax3200 `9660680a22`). Conflicts in `set_bss_order()`; drop it when the hostapd of the build has the fix (1.2) |
-| `package/network/config/wifi-scripts/files-ucode/usr/share/ucode/wifi/hostapd.uc` | `acs_exclude_dfs` dropped at 160 and 320 MHz, from openwrt-ax3200 `9a2c126844`; nothing changes here at 80 MHz. `PKG_RELEASE` 2. Conflicts in `generate()` (1.2) |
-| `package/utils/busybox/patches/010-*.patch` … `017-*.patch`, `101-*.patch`; `201-*.patch` and `530-*.patch` refreshed | The busybox fixes of OpenWrt main `7685ee42dc` (PR #27191, for 1.38.0) on 1.37.0: udhcpc, nslookup, tar, awk; `014` and `015` adapted. `PKG_RELEASE` 7. Drop them when the busybox of the build has them (1.2) |
-| Cherry-picks of `openwrt-25.12`: `package/system/ca-certificates/` (`4a686570eb`), `toolchain/musl/patches/008-*` (`1684a761a3`), `package/network/services/dnsmasq/` (`514fad5218`, `11548fa6eb`, `dfee17e0a4`), `package/libs/mbedtls/` (`fed79f986e`), `package/libs/libubox/Makefile` (`6c57f7cd04`), `package/network/services/uhttpd/` (`5c334c12e2`, `d4cb702258`), `package/network/config/wifi-scripts/` (`29bc851e50`, `4522c07608`, `e46e210884`, `2ab43560b1`, `a5349c0234`) | Security and bug fixes taken before 25.12.7 ([README](README.md#7-fixes-ahead-of-openwrt-25127)), each with `-x`. The 25.12.7 merge brings them again: take upstream's version in a conflict |
+| `package/network/services/ppp/` | ppp 2.5.5 of OpenWrt main without its ujail, from openwrt-ax3200 `b30c1b59ae`; `files/ppp.sh` quotes `reqprefix` and `ip6table` (`10005f1b6e`), `files/lib/netifd/ppp6-up` adds no `<iface>_6` next to a DHCPv6 interface (`d428012732`). `PKG_RELEASE` 6. Conflicts when upstream changes ppp (1.2) |
+| `package/network/config/wifi-scripts/files-ucode/usr/share/ucode/wifi/hostapd.uc` | `acs_exclude_dfs` dropped at 160 and 320 MHz, from openwrt-ax3200 `9a2c126844`; nothing changes here at 80 MHz. `PKG_RELEASE` 3, one above upstream's. Conflicts in `generate()` (1.2) |
 
 ### 1.2. Carried until upstream has it
 
@@ -123,7 +118,7 @@ The changes of this fork that were sent upstream, that upstream fixed in its own
 * drop the fork's patch;
 * adapt what depends on it: `77_wireless`, `99-a5v4-defaults`, the bench, README.
 
-The upstream version can behave differently, so compare the behaviour, not only whether it applies: openwrt/luci#9295 went in as *Exclude DFS channels*, the inverse of the checkbox this build first carried. Cherry-picks of `openwrt-25.12` are not listed: they leave with the next minor release (2.2). Status as of 2026-12-09; update a row when its status changes.
+The upstream version can behave differently, so compare the behaviour, not only whether it applies: openwrt/luci#9295 went in as *Exclude DFS channels*, the inverse of the checkbox this build first carried. Cherry-picks of `openwrt-25.12` are not listed: they leave with the next minor release (2.2). Status as of 2026-12-23; update a row when its status changes.
 
 | Here | Upstream | Replace or drop when |
 |---|---|---|
@@ -131,26 +126,22 @@ The upstream version can behave differently, so compare the behaviour, not only 
 | mt76 `0328`–`0331` (5 GHz TX path, `tx_opt`) | `0328` as [openwrt/mt76#1193](https://github.com/openwrt/mt76/pull/1193), `0329`–`0331` as [openwrt/mt76#1194](https://github.com/openwrt/mt76/pull/1194), both opened 2026-11-26; #1194 v2 on 2026-12-07 (`0330` by the packet ID alone) | mt76 contains each; the `tx_opt` bits of the others stay |
 | mt76 `0334` (fresh survey at a scan), also in openwrt-ax3200 | [openwrt/mt76#1191](https://github.com/openwrt/mt76/pull/1191), opened 2026-11-23 | mt76 contains it |
 | mt76 `0324`, `0325` | Pull requests of others: [openwrt/mt76#941](https://github.com/openwrt/mt76/pull/941) (EDCA, no activity since 2025-03-19), [openwrt/mt76#1136](https://github.com/openwrt/mt76/pull/1136) (RSSI from RCPI, our review of 2026-11-23) | mt76 contains each |
-| mt76 `0300`–`0321`, `0335`–`0345` | In `openwrt/mt76` master (`10be1829`, 2026-11-27); 25.12 pins `39c960c3` | The mt76 of 25.12 is updated past them; drop each one it contains ([2.2](#22-merge-the-new-tag)) |
-| mt76 `0346`–`0350` | In `openwrt/mt76` master (`ddead0a7`, 2026-12-06); 25.12 pins `39c960c3` | The mt76 of a release contains them; drop each one it contains |
+| mt76 `0300`–`0321`, `0335`–`0345` | In `openwrt/mt76` master (`10be1829`, 2026-11-27); 25.12 pins `39c960c3` (also in 25.12.7) | The mt76 of 25.12 is updated past them; drop each one it contains ([2.2](#22-merge-the-new-tag)) |
+| mt76 `0346`–`0350` | In `openwrt/mt76` master (`ddead0a7`, 2026-12-06); 25.12 pins `39c960c3` (also in 25.12.7) | The mt76 of a release contains them; drop each one it contains |
 | mt76 `0351`–`0355` | `pending` at `e64dbfa6` (2026-12-08); Felix Fietkau rebases the branch, so the hashes change there | The mt76 of a release contains their subjects; drop by subject, not by hash |
 | `mtk_eth_soc.c`, `ethtool.c` (delay interrupt by `ethtool -C`) | [openwrt/openwrt#26995](https://github.com/openwrt/openwrt/pull/26995), opened 2026-11-28 from the branch `pr/ralink-eth-delay-int` of `Dreyk007/openwrt-ax3200`; since 2026-11-29 off by default on every SoC, on for a board by `mediatek,*-delay-*` properties of its Ethernet node, set for the Archer C50 v4 in a second commit | 25.12 has it, or the target moves to the mainline `mtk_eth_soc`. If the second commit is dropped upstream, set the properties in the device tree of this build to keep the delay on |
 | `esw_rt3050.c` (WAN port disabled until configured) | Not submitted: commented in openwrt/openwrt#25123 on 2026-11-23; the DSA driver of the MT7628 switch removes the leak | The switch driver of a release keeps the WAN port isolated until it is configured |
-| `feeds-patches/luci/0001` (DFS option), also in openwrt-ax3200 | [openwrt/luci#9295](https://github.com/openwrt/luci/pull/9295): in LuCI master since 2026-11-23 (`8cbf099781`), in `openwrt-25.12` since 2026-11-26 (`0ffd555907`) as a plain *Exclude DFS channels* flag; `0001` is that commit | The LuCI feed is at or past `0ffd555907`; `0002` stays (`retain`, channels 12–13) |
-| `feeds-patches/packages/0001` (https-dns-proxy backup), also in openwrt-ax3200 | [openwrt/packages#31416](https://github.com/openwrt/packages/pull/31416), closed on 2026-11-26 in favour of the same fix in [mossdef-org/https-dns-proxy#13](https://github.com/mossdef-org/https-dns-proxy/pull/13), open | The package version has either |
+| `feeds-patches/packages/0001` (https-dns-proxy backup), also in openwrt-ax3200 | [openwrt/packages#31416](https://github.com/openwrt/packages/pull/31416), closed on 2026-11-26 in favour of the same fix in [mossdef-org/https-dns-proxy#13](https://github.com/mossdef-org/https-dns-proxy/pull/13), merged on 2026-12-10 | The package version has either |
 | `feeds-patches/packages/0002` (xl2tpd as C17), also in openwrt-ax3200 | Fixed another way: xl2tpd 1.3.20 ([openwrt/packages#31377](https://github.com/openwrt/packages/pull/31377)), master since 2026-11-21, not in `openwrt-25.12` | The feed has 1.3.19 or newer, or xl2tpd builds with GCC 15 as it is; check L2TP on the bench |
 | `feeds-patches/packages/0003` (xl2tpd not at boot), hostapd `471`, `472` | Not submitted (`471` has nothing to apply to in main, which dropped `470`) | Kept; on a new series check `470` first ([3.6](#36-re-validate-every-assumption-of-this-build)) |
 | `feeds-patches/packages/0004` (https-dns-proxy 2026.10.19) *(AX3200)* | The fix is `63c49b4` of the daemon's upstream (aarond10). [mossdef-org/https_dns_proxy#1](https://github.com/mossdef-org/https_dns_proxy/pull/1), the merge into the branch the package builds, was closed on 2026-12-03: the package is to build aarond10's repository again, and its update to 2026.10.19 waits for the maintainer | The feed has 2026.10.19 or newer; check the WAN outage on the bench |
-| `feeds-patches/packages/0005` (https-dns-proxy, reboot) *(AX3200)* | [mossdef-org/https-dns-proxy#16](https://github.com/mossdef-org/https-dns-proxy/pull/16), 2026-12-07, with a test of the package | The feed has it |
-| `977` (`kfree_rcu` for `inet_opt`, `ireq_opt`) | Linux 6.12.113; `openwrt-25.12` is at 6.12.120 | The 25.12.7 merge |
+| `feeds-patches/packages/0005` (https-dns-proxy, reboot) *(AX3200)* | [mossdef-org/https-dns-proxy#16](https://github.com/mossdef-org/https-dns-proxy/pull/16), merged on 2026-12-09 (`1793616ba9`) | The packages feed has it |
 | `978` (`pskb_expand_head()` without `BUG()`) *(AX3200)* | Neither build: net-next `c7d8bc3dd511`, not marked for stable | A kernel that has it (`make target/linux/refresh` reports the patch as applied) |
-| `979`–`987` (ppp, pppoe, flowtable) *(AX3200)* | Linux mainline `e7b01bc0202a`, `b5b8c81836e2`, `1e860f42f41c`, `406bf2dc8d6d`, `ff393252f99f`, `55a5d8fca836`, `d9d7b489416d`, `fdbaf5163331`, `baa3c65435fb`; none in stable 6.12.112. `981` (`e7b01bc0202a`), openwrt-ax3200's [openwrt/openwrt#26994](https://github.com/openwrt/openwrt/pull/26994), is in `openwrt-25.12` since 2026-12-05 as `625-v7.4-…` (`b945499b4f`) | Each on a kernel that has its commit; `981` with the 25.12.7 merge (then check `984`); `984` together with `650` on `55a5d8fca836` |
+| `983`–`987` (pppoe, flowtable) *(AX3200)* | Linux mainline `ff393252f99f`, `55a5d8fca836`, `d9d7b489416d`, `fdbaf5163331`, `baa3c65435fb`; none in stable 6.12.122 | Each on a kernel that has its commit; `984` together with `650` on `55a5d8fca836` |
 | netifd `patches/000[1-6]` *(AX3200)* | [openwrt/netifd#116](https://github.com/openwrt/netifd/pull/116), cherry-picks for netifd's `openwrt-25.12` branch; the `[25.12]` package update follows | The release's netifd (`PKG_SOURCE_VERSION`) contains `1595cd7b25` … `2922ee8232`; check a PPPoE sysupgrade on the bench |
 | ppp 2.5.5, `ppp.sh`, `ppp6-up` *(AX3200)* | 2.5.5 is in OpenWrt main; `ppp6-up`: [openwrt/openwrt#26998](https://github.com/openwrt/openwrt/pull/26998) (main), there as a check in `ppp.sh`; the `[25.12]` cherry-pick follows the merge | 25.12 has ppp 2.5.5 and #26998 |
 | hostapd `923` *(AX3200)* | Neither build: OpenWrt main `e8e130a85f50` (Felix Fietkau), not in `openwrt-25.12` | The hostapd of the build has it |
-| `hostapd/src/src/ap/ucode.c` (`set_bss_order()`) *(AX3200)* | Neither build: OpenWrt main `5b24069798` (PR #26635, Christopher Griffin), in `openwrt-25.12` since 2026-12-06 (`3c6af93e2b`) | The 25.12.7 merge |
 | `hostapd.uc` (`acs_exclude_dfs` at 160 MHz) *(AX3200)* | [openwrt/openwrt#26996](https://github.com/openwrt/openwrt/pull/26996) (main), reworked on 2026-11-29 (`1dc32501e0`) to check the radio's channel flags; the `[25.12]` cherry-pick follows the merge | `openwrt-25.12` carries it; the radios here stay at 80 MHz |
-| busybox `010`–`017`, `101` | Neither build: OpenWrt main `7685ee42dc` (PR #27191, busybox 1.38.0), not in `openwrt-25.12` | The busybox of the build has the fixes (1.38.0 with these patches, or a backport to 25.12) |
 | GCC 15.3.0 and the ext-dce fixes (the first three commits also in openwrt-ax3200) | Neither build: OpenWrt main, not in `openwrt-25.12` | A series whose default GCC has the ext-dce fixes (15.3.0 with `001` and `004`, or 15.4.0), with the GCC options of the seed ([3.6](#36-re-validate-every-assumption-of-this-build), item 2) |
 | Wi-Fi defaults at build time (`PACKAGE_MAC80211_*`, `77_wireless`) *(AX3200)* | Not submitted: a feature of the tree openwrt-ax3200 is based on | Port it again on a new series; if OpenWrt gains build-time Wi-Fi defaults, move the seed to them |
 
@@ -158,11 +149,11 @@ None of the changes openwrt-ax3200 submitted for its own hardware (the PPE accou
 
 ---
 
-## 2. Minor Release (e.g. 25.12.6 → 25.12.7)
+## 2. Minor Release (e.g. 25.12.7 → 25.12.8)
 
-Expected effort: **few conflicts**, at the edits of upstream files in 1.1. A simulation on 2026-10-31 merged `upstream/openwrt-25.12` (25 commits after `v25.12.6`) into the branch without conflicts; the branch held only the documentation then.
+Expected effort: **few conflicts**, at the edits of upstream files in 1.1 and at the cherry-picks of the previous release (a release brings them again in its own form; 1.1 stops listing them after the merge). The 25.12.6 → 25.12.7 merge had ten conflicted files, all of that kind: `PKG_RELEASE` in the Makefiles of mt76, hostapd, ppp, dnsmasq and busybox (both sides had raised it); patches `100` and `200` of dnsmasq and `014` and `015` of busybox (the fork's adapted copies against the tag's); the ca-certificates Makefile with the `0002-blacklist-certs.patch` that goes (the CA left the Mozilla bundle). A simulation on 2026-10-31, when the branch held only the documentation, merged `upstream/openwrt-25.12` without conflicts.
 
-Below, `NEW=25.12.7` and `OLD=25.12.6`.
+Below, `NEW=25.12.8` and `OLD=25.12.7`.
 
 Before the merge, look at what openwrt-ax3200 has taken since the last check ([appendix D](#appendix-d-changes-of-openwrt-ax3200)): fixes of `openwrt-25.12` that it cherry-picked may still be missing here.
 
@@ -191,7 +182,8 @@ If a conflict happens anyway:
 * `README.md` — keep ours (`git checkout --ours README.md`); upstream only has the generic OpenWrt README.
 * `.github/FUNDING.yml` — keep ours: it lists the build's support page.
 * Makefiles / scripts — keep both changes: take upstream's version and re-apply the fork's lines (see [1.1](#11-this-builds-commits)).
-* `package/kernel/mt76/Makefile` — take upstream's version and set `PKG_RELEASE` one higher than upstream's, so the packages with our `03xx` patches differ from the official ones.
+* `package/kernel/mt76/Makefile` — take upstream's version and set `PKG_RELEASE` above both sides, so the packages with our `03xx` patches differ from the official ones. The same holds for hostapd, ppp and wifi-scripts (ppp keeps our `PKG_VERSION`).
+* Files whose fork copy was a cherry-pick the release brings again (Makefiles of dnsmasq and busybox, their patches, ca-certificates) — take upstream's version; a patch the tag no longer carries is removed with it (`git rm`).
 * `git add <file>` for each resolved file, then `git commit`.
 
 If the new release changed `package/kernel/mt76` (a new Git HEAD or more fixes cherry-picked), drop the `package/kernel/mt76/patches/03xx-*.patch` that it now contains: compare their `Subject:` lines with the new upstream patches (subjects may be wrapped over two lines) and, after a Git HEAD update, check with `git -C <mt76 clone> merge-base --is-ancestor <commit> <new PKG_SOURCE_VERSION>` (each `03xx` patch names its upstream commit). Then run `make package/kernel/mt76/{clean,compile} V=s` and make sure every remaining `03xx` patch still applies.
@@ -209,7 +201,9 @@ The release commit pins new feed revisions in `feeds.conf.default`:
 
 A new feed revision can change travelmate, https-dns-proxy or the LuCI apps; check their dependencies (e.g. travelmate's `curl` and `ca-bundle`) against [RESEARCH.md section 10](RESEARCH.md#10-what-the-image-leaves-out).
 
-Then go through [1.2](#12-carried-until-upstream-has-it) and the feed patches of the build (`feeds-patches/`): a new feed revision may carry one of them in its upstream form.
+A `^commit` pin that moves does not move an existing clone: `scripts/feeds update -a` skips a feed that is already cloned when its pin in `feeds.conf.default` differs. Remove the old clones (`rm -rf feeds/<name>`) before the update, then check that every feed is at its pin (`git -C feeds/<name> rev-parse HEAD` against `feeds.conf.default`). `build.sh` relies on these pins: it restores every feed to its commit and applies `feeds-patches/<feed>/*.patch`, stopping on a patch that does not apply.
+
+Then go through [1.2](#12-carried-until-upstream-has-it) and the feed patches of the build (`feeds-patches/`): a new feed revision may carry one of them in its upstream form, or change the file a patch touches (in 25.12.7 the new `ru/base.po` already had the entries `feeds-patches/luci/0002` added; the patch applied but `msgfmt -c` reported duplicates, so it was rebuilt on the new pin).
 
 ### 2.4. Re-validate the seed configuration
 
@@ -234,7 +228,7 @@ C=$(ls build_dir/target-mipsel_24kc_musl/linux-ramips_mt76x8/linux-*/.config)
 grep -E '^(# )?CONFIG_(IPV6|NF_TABLES_INET|IP_MROUTE|IPV6_MROUTE)[= ]' "$C"   # IPv6 and inet tables on, multicast routing off (no IPTV)
 ```
 
-If a kernel patch no longer applies after a kernel version bump, refresh it with `make target/linux/refresh` and review the result. If the image grew past `IMAGE_SIZE` (7616 KiB), the build fails in `check-size`. `build.sh` also stops when a module of the image needs a symbol that `TRIM_UNUSED_KSYMS` dropped. Regenerate the whitelist from both builds (each writes the symbols its modules need, even when the check fails) and build again:
+A new kernel can also change the interface a backported patch uses: in 6.12.113 `nf_ct_refresh()` lost its `skb` argument, and the 25.12.7 merge rebased `986` on it. Run `make target/linux/clean target/linux/prepare V=s` first and read its log: a patch that applies with fuzz or an offset still prepares, but refresh its hunk headers until the log is clean. If a kernel patch no longer applies after a kernel version bump, refresh it with `make target/linux/refresh` and review the result. If the image grew past `IMAGE_SIZE` (7616 KiB), the build fails in `check-size`. `build.sh` also stops when a module of the image needs a symbol that `TRIM_UNUSED_KSYMS` dropped. Regenerate the whitelist from both builds (each writes the symbols its modules need, even when the check fails) and build again:
 
 ```bash
 docker/run.sh ./build.sh --ccache; docker/run.sh ./build.sh --qemu --ccache
@@ -293,7 +287,7 @@ git switch -c a5v4-26.xx v26.xx.0
 ### 3.3. Collect the commits to port
 
 ```bash
-OLDBASE=v25.12.6
+OLDBASE=v25.12.7
 git log --reverse --no-merges --format='%h %an | %s' $OLDBASE..a5v4-25.12
 ```
 
@@ -359,6 +353,7 @@ A new series can change any of the underlying facts. Check each item before buil
 13. **Defaults script:**
     * the line `OPENWRT_RELEASE="…"` of `/usr/lib/os-release` (`package/base-files/files/usr/lib/os-release`), which it extends by the release, is still the source of the firmware version of LuCI's Overview (`ubus call system board`);
     * the UCI options `99-a5v4-defaults` sets: `firewall` `flow_offloading` and `drop_invalid`, `dropbear` `Interface`, the stock policies `REJECT` of the defaults and of the WAN zone, `system.ntp.enable_server`, travelmate, `https-dns-proxy` `dnsmasq_config_update`, `force_dns` and `conn_loss_time`;
+    * the modes of `/etc/dropbear` and `/etc/dropbear/authorized_keys`: dropbear 2026.95 refuses root's key login when either can be written by the group or others, so `99-a5v4-defaults` takes these write permissions away on every flash; the bench check `t_key_login` logs in with publickey forced and reads the auth in `logread`;
     * `dhcp.lan.dhcp_option` with the value `42,0.0.0.0`: `man dnsmasq` (`--dhcp-option`) still says `The special address 0.0.0.0 means "the address of the system running dnsmasq"`, and a non-forced option is still sent only to clients that ask for it (the `--dhcp-option-force` entry);
     * the `wireless` options of `77_wireless`.
 14. **Decisions taken by measurement** ([RESEARCH.md](RESEARCH.md)): the profile of the programs, the hardening options, `JUMP_LABEL`, GRO and threaded NAPI. A new kernel, compiler or mt76 can change their outcome; repeat the measurement when one of them changes.
@@ -402,12 +397,12 @@ A new series can change any of the underlying facts. Check each item before buil
 
 ```bash
 # Real merge of an upstream ref into the current branch
-git merge-tree --write-tree --name-only HEAD v25.12.7
+git merge-tree --write-tree --name-only HEAD v25.12.8
 
 # Proxy for a future update of a similar size: replay an older upstream range in reverse.
 # Conflicts appear exactly where those upstream changes overlap with the fork's changes.
-git merge-tree --write-tree --name-only --merge-base=v25.12.6 HEAD v25.12.5   # size of one point release
-git merge-tree --write-tree --name-only --merge-base=v25.12.6 HEAD v25.12.0   # whole series so far
+git merge-tree --write-tree --name-only --merge-base=v25.12.7 HEAD v25.12.6   # size of one point release
+git merge-tree --write-tree --name-only --merge-base=v25.12.7 HEAD v25.12.0   # whole series so far
 ```
 
 The first output line is a tree ID; with exit code 1 the following lines are the conflicted files.
@@ -442,6 +437,7 @@ grep -E 'MemTotal|MemAvailable' /proc/meminfo          # 5 minutes after boot, a
 # Version and kernel
 grep DISTRIB_DESCRIPTION /etc/openwrt_release; cat /proc/version
 ls /etc/uci-defaults/                          # must be empty: all first-boot scripts succeeded
+ls -ld /etc/dropbear /etc/dropbear/authorized_keys 2>/dev/null  # no group or other write (99-a5v4-defaults)
 ls /proc/sys/net/ipv6 > /dev/null && echo "IPv6 in the kernel (expected)"
 
 # Kernel and modules

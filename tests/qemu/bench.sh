@@ -818,6 +818,43 @@ t_first_boot_defaults() {
     echo "$opt" | tr ' ' '\n' | grep -qx '42,0\.0\.0\.0' || { echo "DHCP option 42 is not 42,0.0.0.0: '$opt'"; return 1; }
     [ "$(r 'uci -q get a5v4.defaults.ntp_dhcp')" = 1 ] || { echo "no ntp_dhcp marker"; return 1; }
 }
+# Root's SSH key login after a flash that keeps the settings: the dropbear of OpenWrt 25.12.7
+# refuses root's key login when /etc/dropbear/authorized_keys or /etc/dropbear can be written by
+# the group or others, and a settings archive put together on a PC can bring such modes.
+# 99-a5v4-defaults takes these write permissions away on every flash. Root has a blank password
+# on the bench, and ssh logs in through its initial "none" request before it ever sends a key: the
+# password is locked meanwhile, and logread has to name the key. Without the file nothing changes.
+t_key_login() {
+    local key="$W/bench-key" out
+    [ -f "$key" ] || nsx lan ssh-keygen -q -t ed25519 -N '' -f "$key" || return 1
+    r "chmod 775 /etc/dropbear
+       cat > /etc/dropbear/authorized_keys
+       chmod 666 /etc/dropbear/authorized_keys" < "$key.pub" || return 1
+    # The watchdog restores the blank password after 60 s, so that a failed key login does not lock
+    # the bench out of the router.
+    r "cp -p /etc/shadow /tmp/shadow.bench
+       (sleep 60; [ -f /tmp/shadow.bench ] && cp /tmp/shadow.bench /etc/shadow; rm -f /tmp/shadow.bench) \
+           </dev/null >/dev/null 2>&1 &
+       sed -i 's/^root::/root:!:/' /etc/shadow
+       sh /rom/etc/uci-defaults/99-a5v4-defaults" >/dev/null || return 1
+    if out="$(nsx lan ssh "${SSH_OPTS[@]}" -o PreferredAuthentications=publickey -o IdentitiesOnly=yes -i "$key" \
+        root@192.168.1.1 "ls -ld /etc/dropbear /etc/dropbear/authorized_keys
+            logread -e dropbear | grep -c 'Pubkey auth succeeded for .root. with ssh-ed25519 key'
+            cp /tmp/shadow.bench /etc/shadow; rm -f /tmp/shadow.bench" 2>&1)"; then
+        [ "$(echo "$out" | sed -n 1p | cut -d' ' -f1)" = drwxr-xr-x ] || { echo "bad /etc/dropbear mode: $out"; return 1; }
+        [ "$(echo "$out" | sed -n 2p | cut -d' ' -f1)" = -rw-r--r-- ] || { echo "bad authorized_keys mode: $out"; return 1; }
+        echo "$out" | sed -n 3p | grep -qE '^[1-9][0-9]*$' || { echo "no pubkey auth in logread: $out"; return 1; }
+    else
+        echo "$out"
+        wait_for 90 r true || true
+        return 1
+    fi
+    # without the file the directory keeps its mode
+    r "rm -f /etc/dropbear/authorized_keys; chmod 775 /etc/dropbear
+       sh /rom/etc/uci-defaults/99-a5v4-defaults" >/dev/null || return 1
+    [ "$(r 'ls -ld /etc/dropbear' | cut -d' ' -f1)" = drwxrwxr-x ] || { echo "/etc/dropbear changed without authorized_keys"; return 1; }
+    r '[ ! -e /etc/dropbear/authorized_keys ] && chmod 755 /etc/dropbear' || return 1
+}
 # IPv6 in the LAN: odhcpd announces the ULA prefix of the router, the LAN client takes an address
 # by SLAAC and reaches the router over IPv6
 lan_ula() { nsx lan ip -6 addr show scope global | grep -q 'inet6 fd'; }
@@ -1517,6 +1554,7 @@ check "no unknown kernel symbols" t_no_unknown_symbols
 check "first-boot scripts done" t_uci_defaults_done
 if r '[ -f /rom/etc/uci-defaults/99-a5v4-defaults ]'; then
     check "first-boot defaults (offload, NTP server + DHCP option 42, WAN drops, SSH on the LAN)" t_first_boot_defaults
+    check "root key login after a flash: group/other write removed, publickey auth in logread" t_key_login
 else
     skip "first-boot defaults" "the image has no 99-a5v4-defaults"
 fi

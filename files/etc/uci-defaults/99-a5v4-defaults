@@ -6,8 +6,8 @@
 # settings. These defaults are applied only once per configuration: a marker is stored in
 # /etc/config/a5v4, which sysupgrade keeps together with the rest of /etc/config, so that changes
 # of the user survive firmware upgrades. Defaults added later have markers of their own, so that
-# configurations made with an earlier version of the build get them too. Only the release name below
-# is set on every flash.
+# configurations made with an earlier version of the build get them too. Only the release name and
+# the modes of /etc/dropbear and root's authorized_keys below are set on every flash.
 #
 # Wi-Fi radio defaults are set by /etc/uci-defaults/77_wireless.
 
@@ -18,6 +18,15 @@
 . /etc/a5v4_release 2>/dev/null
 if [ -n "${RELEASE:-}" ] && ! grep -q "^OPENWRT_RELEASE=.* ${RELEASE#v*-}\"$" /usr/lib/os-release; then
 	sed -i "s/^OPENWRT_RELEASE=\"\(.*\)\"$/OPENWRT_RELEASE=\"\1 ${RELEASE#v*-}\"/" /usr/lib/os-release
+fi
+
+# On every flash: dropbear refuses root's key login when /etc/dropbear/authorized_keys can be
+# written by the group or others (OpenWrt 25.12 after 25.12.6, as up to dropbear 2024.86); the
+# builds up to this one accepted such a file. It has always refused a group- or world-writable
+# /etc/dropbear, which a settings archive put together on a PC can bring along. Take these write
+# permissions away from both, so that a key login keeps working after the update.
+if [ -f /etc/dropbear/authorized_keys ]; then
+	chmod go-w /etc/dropbear /etc/dropbear/authorized_keys
 fi
 
 # Encrypted DNS (DoH), as in the AX3200 build: https-dns-proxy points dnsmasq at its local

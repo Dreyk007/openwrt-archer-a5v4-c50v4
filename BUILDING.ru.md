@@ -46,10 +46,16 @@ docker/run.sh --bench tests/qemu/bench.sh
 ## GitHub Actions
 Выпуск релиза из своего репозитория на GitHub:
 1. *Settings → Actions → General*: выберите *Allow all actions and reusable workflows*.
-2. В *Actions* отключите все workflow, кроме *Build Archer A5 v4 / C50 v4 firmware*: откройте каждый и выберите
-   *⋯ → Disable workflow*.
+2. В *Actions* отключите все workflow, кроме *Build Archer A5 v4 / C50 v4 firmware* и *Test signing the updater
+   package*: откройте каждый и выберите *⋯ → Disable workflow*.
 3. *Settings → General → Releases*: выберите *Enable release immutability*.
-4. *Actions → Build Archer A5 v4 / C50 v4 firmware → Run workflow*, поля не меняйте.
+4. Сделайте ключи подписи апдейтера и секрет репозитория по разделу [Signing and the keys](package/a5v4/luci-app-fwupdate/README.md#signing-and-the-keys):
+   впишите две строки открытых ключей в `CONFIG_FWUPDATE_PUBKEYS` файла `a5v4.config`, закоммитьте, положите рабочий
+   секретный ключ в секрет `FWUPDATE_SIGN_KEY` (*Settings → Secrets and variables → Actions*) и проверьте их через
+   *Actions → Test signing the updater package → Run workflow*. До этого релиз выходит без пакета апдейтера, и роутеры
+   работают на встроенном коде своего образа.
+5. *Actions → Build Archer A5 v4 / C50 v4 firmware → Run workflow*: поля оставьте как есть (о том, когда и как
+   поднимать самый старый релиз для отката, сказано в [UPGRADING.md](UPGRADING.md#28-update-the-documentation-and-publish)).
 
 Релиз появится в *Releases* с тегом `v<версия OpenWrt>-a5v4-r<N>`.
 
@@ -59,3 +65,5 @@ docker/run.sh --bench tests/qemu/bench.sh
 gh attestation verify openwrt-ramips-mt76x8-tplink_archer-c50-v4-squashfs-sysupgrade.bin --repo Dreyk007/openwrt-archer-a5v4-c50v4
 gh release verify-asset <тег релиза> openwrt-ramips-mt76x8-tplink_archer-c50-v4-squashfs-sysupgrade.bin --repo Dreyk007/openwrt-archer-a5v4-c50v4
 ```
+
+> **Форки:** что форку нужно настроить и поменять (GitHub Actions, настройки репозитория, свои ключи подписи, ссылки в README), описано в [FORKING.ru.md](FORKING.ru.md).

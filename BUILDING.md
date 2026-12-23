@@ -46,10 +46,16 @@ The run ends with `Failed: 0, skipped: 0`.
 ## GitHub Actions
 Publish a release from your repository on GitHub:
 1. *Settings → Actions → General*: select *Allow all actions and reusable workflows*.
-2. In *Actions*, disable every workflow except *Build Archer A5 v4 / C50 v4 firmware*: open each one and choose
-   *⋯ → Disable workflow*.
+2. In *Actions*, disable every workflow except *Build Archer A5 v4 / C50 v4 firmware* and *Test signing the updater
+   package*: open each one and choose *⋯ → Disable workflow*.
 3. *Settings → General → Releases*: select *Enable release immutability*.
-4. *Actions → Build Archer A5 v4 / C50 v4 firmware → Run workflow*, with the fields as they are.
+4. Make the updater signing keys and the repository secret, as in [Signing and the keys](package/a5v4/luci-app-fwupdate/README.md#signing-and-the-keys):
+   put the two public lines into `CONFIG_FWUPDATE_PUBKEYS` of `a5v4.config`, commit, put the working secret key
+   into the secret `FWUPDATE_SIGN_KEY` (*Settings → Secrets and variables → Actions*), and check them with
+   *Actions → Test signing the updater package → Run workflow*. Until then the release goes out without the
+   updater package and the routers run the updater of their image.
+5. *Actions → Build Archer A5 v4 / C50 v4 firmware → Run workflow*: leave the fields as they are (when the
+   lowest rollback release has to rise, [UPGRADING.md](UPGRADING.md#28-update-the-documentation-and-publish) says when and how).
 
 The release appears in *Releases* with the tag `v<OpenWrt version>-a5v4-r<N>`.
 
@@ -59,3 +65,5 @@ downloaded image with the [GitHub CLI](https://cli.github.com/):
 gh attestation verify openwrt-ramips-mt76x8-tplink_archer-c50-v4-squashfs-sysupgrade.bin --repo Dreyk007/openwrt-archer-a5v4-c50v4
 gh release verify-asset <release tag> openwrt-ramips-mt76x8-tplink_archer-c50-v4-squashfs-sysupgrade.bin --repo Dreyk007/openwrt-archer-a5v4-c50v4
 ```
+
+> **Forks:** what a fork sets up and changes (GitHub Actions, the repository settings, its own signing keys, the links in the README) is in [FORKING.md](FORKING.md).

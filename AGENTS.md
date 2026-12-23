@@ -10,6 +10,7 @@ Guidance for AI coding agents (and people) working on this repository.
   router (appendices B, C).
 - `RESEARCH.md`: the measurements and source checks behind the defaults, a section per topic, each
   ending with its decision. Do not propose a rejected option again without new data.
+- `FORKING.md`, `FORKING.ru.md`: what a fork of this repository changes and sets for its own releases.
 
 OpenWrt's own `.github/llm-review-rules.md` applies to patches. This file only adds what those
 documents do not cover.
@@ -136,11 +137,19 @@ core, no hardware NAT and no package manager in the image.
 
 ## LuCI and ucode
 
-The build's own LuCI app, `luci-app-fwupdate`, follows the layout of `luci-app-tuning` in
-openwrt-ax3200, and so should any other: a JS view, an rpcd ucode plugin in
-`root/usr/share/rpcd/ucode/<name>.uc` returning `{ 'luci.<name>': methods }`, `menu.d`, `acl.d`,
-`po/templates/*.pot` and `po/ru/*.po` (the image carries LuCI in Russian and English).
+The build's own LuCI app, `luci-app-fwupdate`, is the shared updater module of openwrt-ax3200
+(`package/a5v4/luci-app-fwupdate`); any other follows its layout: a JS view, an rpcd ucode plugin
+in `root/usr/share/rpcd/ucode/<name>.uc` returning `{ 'luci.<name>': methods }`, `menu.d`,
+`acl.d`, `po/templates/*.pot` and `po/ru/*.po` (the image carries LuCI in Russian and English).
 
+- The updater module is set up only through the `CONFIG_FWUPDATE_*` options of `a5v4.config`
+  (`ID`, `NAME`, `MENU`, `PROTECTED`, `PACKAGES`, `SUPPORT_URL`, `SELF_UPDATE`, `CACHE`,
+  `MEMCHECK`, `ROLLBACK_MIN`, `PUBKEYS`) and names no device; its `README.md` describes the
+  options, the core and the updater package, the keys and API level 1. The page is the top-level
+  menu *Archer A5 / C50 v4* → *Build updates* (`admin/a5v4/fwupdate`), with
+  `admin/system/fwupdate` as a hidden alias. Differences openwrt-ax3200 needs go back to it as
+  patches with its `package/ax3200/...` paths; how to take a newer version of the module:
+  `UPGRADING.md` 2.8.
 - rpc calls time out: run anything that touches the network in the background
   (`(cmd) </dev/null >/dev/null 2>&1 &`) and let the page poll a status file. An rpcd plugin waits
   for the commands it runs, and rpcd answers nothing else meanwhile.

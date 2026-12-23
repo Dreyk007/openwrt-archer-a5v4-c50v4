@@ -186,7 +186,7 @@ this one. An upgrade from 19.07 with the settings kept has left routers without 
 Images from before 2021 name the router `tplink,c50-v4`; this image accepts that name too.
 
 ### C. Updating This Build
-The settings are kept. The easiest way is the update page of the build: LuCI → *System → Archer A5 v4 / C50 v4 build updates*
+The settings are kept. The easiest way is the update page of the build: LuCI → *Archer A5 / C50 v4 → Build updates*
 ([Firmware updates](#firmware-updates)). The router finds a new release by itself, and the Overview page then shows a notice.
 
 By hand, as from any OpenWrt:
@@ -449,7 +449,7 @@ Details: [RESEARCH.md](RESEARCH.md#10-what-the-image-leaves-out).
 
 The router looks for new releases of this build on GitHub a few minutes after it starts and then once a day. On the update page
 the check can run once a week or a month instead, or be turned off. When a release is out, the Overview page shows a notice with
-its changes. LuCI → *System → Archer A5 v4 / C50 v4 build updates* lists the changes of every release since the installed one
+its changes. LuCI → *Archer A5 / C50 v4 → Build updates* lists the changes of every release since the installed one
 and installs the update with one button, with or without the settings.
 * **Before installing,** the router checks that the file is complete (size and SHA256) and that it fits this router, as
   *Backup / Flash Firmware* does.
@@ -459,6 +459,11 @@ and installs the update with one button, with or without the settings.
   router frees the memory that cached files take (LuCI then answers more slowly for a few seconds), and it downloads only when it
   has the firmware and 6 MB more available. Otherwise the page says how much is available and needed: restart the router and try
   again, or install the update by hand ([section C](#c-updating-this-build)). *Cancel* in the last dialog frees the memory again.
+* **Rollback:** the same page can install an earlier release again, with the settings kept (in *Installed firmware*,
+  *Roll back to an earlier version…*). It offers earlier releases, down to the first one with this update page.
+* **The switch** on the page turns the update module off and on. Off, the router does not look for releases, downloads
+  nothing and runs none of the update code; the downloaded image and the cached updater code are removed. The firmware can
+  then be updated only by hand ([section C](#c-updating-this-build)).
 
 The Overview page shows the release in the firmware version, e.g. *OpenWrt 25.12.7 r33553-be3d18fc70 a5v4-r1*: name it when
 you report a problem.

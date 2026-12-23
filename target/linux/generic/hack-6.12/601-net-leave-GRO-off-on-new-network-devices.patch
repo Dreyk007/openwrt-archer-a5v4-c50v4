@@ -19,7 +19,7 @@ set for when it is.
 ---
 --- a/net/core/dev.c
 +++ b/net/core/dev.c
-@@ -10578,10 +10578,10 @@ int register_netdevice(struct net_device
+@@ -10701,10 +10701,10 @@ int register_netdevice(struct net_device *dev)
  	dev->ifindex = ret;
  
  	/* Transfer changeable features to wanted_features and enable

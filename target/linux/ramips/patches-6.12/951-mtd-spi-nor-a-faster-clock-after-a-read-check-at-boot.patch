@@ -29,10 +29,11 @@ names the chip and the clock it got.
  #include <linux/err.h>
  #include <linux/errno.h>
  #include <linux/delay.h>
-@@ -2156,6 +2157,96 @@
+@@ -2164,6 +2165,96 @@ read_err:
+ 	return ret;
  }
  
- /*
++/*
 + * A faster clock than spi-max-frequency, kept if a read check at boot passes.
 + *
 + * openwrt,fast-frequencies = <Hz>, ...: the clocks to try, highest first.
@@ -122,11 +123,10 @@ names the chip and the clock it got.
 +	kfree(ref);
 +}
 +
-+/*
+ /*
   * On Octal DTR capable flashes, writes cannot start or end at an odd address
   * in Octal DTR mode. Extra 0xff bytes need to be appended or prepended to
-  * make sure the start address and end address are even. 0xff is used because
-@@ -3791,6 +3882,8 @@
+@@ -3800,6 +3891,8 @@ static int spi_nor_probe(struct spi_mem *spimem)
  	if (ret)
  		return ret;
  

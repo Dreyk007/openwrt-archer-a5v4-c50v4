@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       upgrade:
-        description: 'Update from LuCI (System -> Archer A5 v4 / C50 v4 build updates): auto; reset (only without keeping the settings); manual (no update button)'
+        description: 'Update from LuCI (Archer A5 / C50 v4 -> Build updates): auto; reset (only without keeping the settings); manual (no update button)'
         type: choice
         options:
           - auto
@@ -34,6 +34,10 @@ on:
         description: 'For reset/manual: link to the instructions (optional)'
         required: false
         default: ''
+      rollback_min:
+        description: 'Lowest release tag the update page may roll back to (rollback_min in release.json; empty: left out, the build''s value counts)'
+        required: false
+        default: 'v25.12.7-a5v4-r1'
       runner:
         description: 'Runner image (the build itself runs in the container of docker/Dockerfile)'
         type: choice
@@ -153,6 +157,15 @@ jobs:
           path: build.log
           retention-days: 14
 
+      - name: Build updater package
+        id: updater
+        env:
+          FWUPDATE_SIGN_KEY: ${{ secrets.FWUPDATE_SIGN_KEY }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          mkdir -p release
+          .github/scripts/fwupdate-package.sh "$TAG" "release/fwupdate-$TAG.tar.gz" a5v4.config
+
       - name: Prepare release
         id: release
         env:
@@ -163,6 +176,8 @@ jobs:
           NOTE_EN: ${{ inputs.upgrade_note_en }}
           NOTE_RU: ${{ inputs.upgrade_note_ru }}
           UPGRADE_URL: ${{ inputs.upgrade_url }}
+          ROLLBACK_MIN: ${{ inputs.rollback_min }}
+          UPDATER: ${{ steps.updater.outputs.package }}
         run: |
           # The files of a release: the image, the manifest, the size report and the build
           # information. The sha256sums of the release covers these and release.json.
@@ -182,10 +197,18 @@ jobs:
             gh release download "$prev" --repo "$GITHUB_REPOSITORY" --pattern release.json --output prev-release.json 2> /dev/null || true
           fi
           support_url="$(sed -n 's/^CONFIG_FWUPDATE_SUPPORT_URL="\(.*\)"$/\1/p' a5v4.config)"
-          python3 .github/scripts/a5v4-release-json.py --tag "$tag" --commit "$GITHUB_SHA" --repo-url "$url" \
+          updater_args=()
+          if [ -n "$UPDATER" ] && [ -f "$UPDATER" ]; then
+            updater_args+=(--updater "$UPDATER")
+          fi
+          rollback_args=()
+          if [ -n "$ROLLBACK_MIN" ]; then
+            rollback_args+=(--min-target "$ROLLBACK_MIN")
+          fi
+          python3 .github/scripts/fwupdate-release-json.py --id a5v4 --tag "$tag" --commit "$GITHUB_SHA" --repo-url "$url" \
             --image "release/$image" --prev-tag "$prev" --prev-json prev-release.json \
             --upgrade "$UPGRADE" --note-en "$NOTE_EN" --note-ru "$NOTE_RU" --upgrade-url "$UPGRADE_URL" \
-            --support-url "$support_url" > release/release.json
+            --support-url "$support_url" "${rollback_args[@]}" "${updater_args[@]}" > release/release.json
           (cd release && sha256sum -b -- * > ../sha256sums && mv ../sha256sums .)
 
           # GitHub lists the assets below the notes, so the notes start with the direct link to
@@ -211,7 +234,10 @@ jobs:
             echo "| \`$PREFIX.manifest\` | Installed packages and their versions |"
             echo "| \`size-report.txt\` | What the image takes of the flash and the kernel of the RAM |"
             echo "| \`config.buildinfo\`, \`feeds.buildinfo\`, \`version.buildinfo\`, \`profiles.json\` | Build configuration, feed revisions, OpenWrt revision, image metadata |"
-            echo "| \`release.json\` | Release information for the firmware update check on the router (*System → Archer A5 v4 / C50 v4 build updates*) |"
+            echo "| \`release.json\` | Release information for the firmware update check on the router (*Archer A5 / C50 v4 → Build updates*) |"
+            if [ -n "$UPDATER" ] && [ -f "$UPDATER" ]; then
+              echo "| \`fwupdate-$tag.tar.gz\` | Signed updater package for the firmware update check on the router |"
+            fi
             echo
             echo "</details>"
             if [ -n "$prev" ]; then

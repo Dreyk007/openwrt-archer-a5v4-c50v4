@@ -27,8 +27,8 @@ Archer A5 v4** (also v4.2 and v4.20) **and Archer C50 v4**, one device with one 
 **The image has no package manager:** everything the router does is built in ([What the build leaves out](#what-the-build-leaves-out)).
 
 > [!WARNING]
-> Wi-Fi is **on at the first boot with the public password `12345678`**, and the web interface has **no root password**. Set both
-> right after the installation (LuCI → *System → Administration* and *Network → Wireless*).
+> After a new installation Wi-Fi is **on with the public password `12345678`**, and the web interface has **no root password**. Set
+> both right away (LuCI → *System → Administration* and *Network → Wireless*).
 
 > [!CAUTION]
 > **The v4 only.** The Archer A5 v6 / C50 v6 is other hardware (5 GHz on an MT7613) and takes only the images of the C50 v6. To
@@ -273,7 +273,8 @@ Details: [RESEARCH.md](RESEARCH.md#3-size-of-the-kernel).
 Details: [RESEARCH.md](RESEARCH.md#12-tests-on-the-router), [the chips](RESEARCH.md#15-the-4pda-thread).
 
 ### 4. Wi-Fi
-* **Defaults**, applied at the first boot and only to a radio without a password:
+* **Defaults** of a new installation. When the settings are kept, Wi-Fi stays as it was, also an open network or a radio that is
+  off. The defaults are:
   * **country `PA` for both radios.** Set your own country if local rules require it: LuCI → *Network → Wireless* → *Edit* →
     *Advanced Settings* → *Country Code*. The radios transmit at 22 dBm, the maximum of their chips;
   * **2.4 GHz:** channel 1, 20 MHz, WPA2;
@@ -400,7 +401,7 @@ Details: [RESEARCH.md](RESEARCH.md#9-kernel-hardening).
   * The first-boot scripts run after every flash, also after an update that keeps the settings.
   * The defaults of the build (sections 5 and 6, encrypted DNS) are applied once per configuration, and a marker in
     `/etc/config/a5v4` records them. Your own changes therefore survive updates.
-* **The Wi-Fi defaults** apply only to a radio without a password.
+* **The Wi-Fi defaults** apply only to a new installation. An update that keeps the settings leaves your networks as they are.
 * **To apply the defaults of the build again:**
   ```sh
   uci -q delete a5v4.defaults && uci commit a5v4

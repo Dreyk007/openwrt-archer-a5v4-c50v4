@@ -61,6 +61,13 @@ core, no hardware NAT and no package manager in the image.
   forwarded) and runs the checks that need it; without the flag the bench stays offline. A new
   feature gets its check in the bench. If the router stops answering after an
   iperf3 load, `tmp/qemu-bench/silent-<check>.txt` holds its program counter and its state.
+- **Wi-Fi defaults on the bench:** `mac80211_hwsim` radios come up on 6 GHz, where `wifi config`
+  writes the encryption `owe`, and `77_wireless` leaves such networks alone as it should (the
+  router has no 6 GHz). The bench compares the first boot with a fresh `wifi config`, checks that
+  the script creates the missing config itself with `wifi config`, and builds the stock networks
+  of 2.4 and 5 GHz by running `mac80211.uc` on a `board.json` cut to `2G`/`5G` (no values are
+  written by hand); the defaults and the kept settings are checked on those, by hand and across
+  two more boots (one with a settings archive made by `sysupgrade -b`).
 - QEMU cannot show speed (TCG emulation), the radios, the switch or the flash layout; those are
   tested on the router. Nor the order of the boot for `eth0`: on malta it comes from a module
   (`pcnet32`) after procd starts, on the router from a built-in driver before, so a hotplug script

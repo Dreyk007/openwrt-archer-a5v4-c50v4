@@ -1003,8 +1003,25 @@ EOF
         --commit "$(bench_git git rev-parse HEAD)" --repo-url "$FWU_URL" --image "$img" \
         --prev-tag HEAD~2 --prev-json "$FWU_SRV/prev-release.json" "$@" > "$FWU_SRV/release.json"
 }
+# http.server asks the DNS for the name of the address it binds before it listens
+# (socket.getfqdn() in HTTPServer.server_bind): in the WAN namespace with a default route that
+# can take 20 s, as long as fwu_serve() waits for the server. This one sets the name without
+# the lookup.
 fwu_serve() {
-    nsx wan python3 -m http.server 8080 --bind 198.18.0.1 --directory "$FWU_SRV" >> "$W/fwu-srv.log" 2>&1 &
+    cat > "$W/fwu-http.py" <<'EOF'
+import functools, http.server, socketserver, sys
+directory, address, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = address
+        self.server_port = port
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
+with Server((address, port), handler) as httpd:
+    httpd.serve_forever()
+EOF
+    nsx wan python3 "$W/fwu-http.py" "$FWU_SRV" 198.18.0.1 8080 >> "$W/fwu-srv.log" 2>&1 &
     echo $! > "$W/fwu-srv.pid"
     fwu_up() { r "curl -fsS -o /dev/null $FWU_URL/release.json"; }
     wait_for 20 fwu_up
@@ -1454,9 +1471,10 @@ t_no_mc_lan() { ! mc_receive; }
 
 # --- Wi-Fi: an access point on one hwsim radio, a WPA2 client of it on the other
 t_radios() { [ "$(r 'ls /sys/class/ieee80211 | wc -l')" -ge 2 ]; }
-# The Wi-Fi defaults of the first boot (77_wireless with the CONFIG_PACKAGE_MAC80211_* of the seed):
-# the radio and its access point on, country PA, the key of the seed, and per band 2.4 GHz WPA2 on
-# channel 1 with 20 MHz, or 5 GHz WPA2/WPA3 (with SAE in hostapd) on channel 36 with 80 MHz
+# The Wi-Fi defaults of a new installation (77_wireless with the CONFIG_PACKAGE_MAC80211_* of the
+# seed): the radio and its access point on, country PA, the key of the seed, and per band
+# 2.4 GHz WPA2 on channel 1 with 20 MHz, or 5 GHz WPA2/WPA3 (with SAE in hostapd) on channel 36
+# with 80 MHz
 wifi_defaults_radio() { # $1 = number of the radio
     local n="$1" band enc out
     band="$(r "uci -q get wireless.radio$n.band")"
@@ -1484,15 +1502,184 @@ wifi_defaults_radio() { # $1 = number of the radio
         [ "$(r "uci -q get wireless.radio$n.hostapd_options" | tr -d '\r\n')" = "acs_num_scans=1 min_tx_power=15" ] || { echo "radio$n hostapd_options != acs_num_scans=1 min_tx_power=15"; return 1; }
     fi
 }
-t_wifi_defaults() { wifi_defaults_radio 0 && wifi_defaults_radio 1; }
-# The radios of mac80211_hwsim come up on 6 GHz: run the script again with the bands of the router
+# A stock config of the 2.4 and 5 GHz radios: a non-empty file with both bands.
+stock_2g5g_ok() { [ -s "$1" ] && grep -q "option band '2g'" "$1" && grep -q "option band '5g'" "$1"; }
+# A new installation gets the defaults: run 77_wireless by hand on the stock networks of 2.4 and
+# 5 GHz. /tmp/wifi-stock-2g5g.conf is what mac80211.uc writes for a board file with one 2.4 and
+# one 5 GHz radio (wifi_stock_prepare); it is used as it is, with no uci set, so that a changed
+# default of OpenWrt is noticed. Fails when that file is empty or has no 2.4 or 5 GHz radio.
 t_wifi_defaults_router_bands() {
-    r "uci -q delete wireless.default_radio0.key; uci -q delete wireless.default_radio1.key
-       uci -q delete wireless.radio0.channels; uci -q delete wireless.radio0.hostapd_options; uci -q delete wireless.radio0.acs_chan_bias
-       uci -q delete wireless.radio1.channels; uci -q delete wireless.radio1.hostapd_options; uci -q delete wireless.radio1.acs_exclude_dfs
-       uci set wireless.radio0.band=2g; uci set wireless.radio1.band=5g; uci commit wireless
+    if ! stock_2g5g_ok "$W/wifi-stock-2g5g.txt"; then
+        echo "the 2.4/5 GHz stock config is missing, empty or has no 2.4 and 5 GHz radios:"
+        head -n 30 "$W/wifi-stock-2g5g.txt" 2>/dev/null
+        return 1
+    fi
+    r "cp /tmp/wifi-stock-2g5g.conf /etc/config/wireless
        sh /rom/etc/uci-defaults/77_wireless" >/dev/null
     wifi_defaults_radio 0 && wifi_defaults_radio 1
+}
+# --- Wi-Fi defaults over kept settings
+# The first boot must leave both networks as "wifi config" creates them: on hwsim the radios are
+# on 6 GHz, where it writes the encryption owe, and 77_wireless leaves them alone (the router has
+# no 6 GHz). wifi_stock_prepare rebuilds the stock config from the board file into
+# /tmp/wifi-stock.conf (and $W/wifi-stock.conf), and the stock config of 2.4 and 5 GHz into
+# /tmp/wifi-stock-2g5g.conf (and $W/wifi-stock-2g5g.conf): board.json cut to 2G for one radio
+# and 5G for the other, mac80211.uc run on an absent config (not wifi config: its wifi-detect.uc
+# writes the bands anew), then board.json and the live config go back.
+wifi_stock_prepare() {
+    r 'uci export wireless' > "$W/wifi-first-boot.txt" || return 1
+    r 'cp /etc/config/wireless /tmp/wifi-live.conf
+       rm -f /etc/config/wireless
+       wifi config
+       cp /etc/config/wireless /tmp/wifi-stock.conf
+       uci export wireless
+       cp /tmp/wifi-live.conf /etc/config/wireless
+       rm -f /tmp/wifi-live.conf' > "$W/wifi-stock.txt" || return 1
+    r 'cat /tmp/wifi-stock.conf' > "$W/wifi-stock.conf" || return 1
+    cat > "$W/wifi-bands.uc" <<'EOF'
+import { readfile, writefile } from "fs";
+let b = json(readfile("/etc/board.json"));
+let names = sort(keys(b.wlan ?? {}));
+let bands = [ "2G", "5G" ];
+for (let i = 0; i < length(names) && i < 2; i++) {
+    let info = b.wlan[names[i]]?.info;
+    if (!info?.bands?.[bands[i]])
+        continue;
+    let only = {};
+    only[bands[i]] = info.bands[bands[i]];
+    info.bands = only;
+}
+writefile("/etc/board.json", sprintf("%.J\n", b));
+EOF
+    r 'cat > /tmp/wifi-bands.uc' < "$W/wifi-bands.uc" || return 1
+    r 'cp /etc/board.json /tmp/board.json.live
+       cp /etc/config/wireless /tmp/wifi-live.conf
+       ucode /tmp/wifi-bands.uc
+       rm -f /etc/config/wireless
+       touch /etc/config/wireless
+       ucode /lib/wifi/mac80211.uc | uci -q batch
+       cp /etc/config/wireless /tmp/wifi-stock-2g5g.conf
+       uci export wireless
+       cp /tmp/board.json.live /etc/board.json
+       cp /tmp/wifi-live.conf /etc/config/wireless
+       rm -f /tmp/board.json.live /tmp/wifi-live.conf /tmp/wifi-bands.uc' > "$W/wifi-stock-2g5g.txt" || return 1
+    r 'cat /tmp/wifi-stock-2g5g.conf' > "$W/wifi-stock-2g5g.conf" || return 1
+    [ -s "$W/wifi-first-boot.txt" ] && [ -s "$W/wifi-stock.txt" ] && [ -s "$W/wifi-stock.conf" ]
+}
+t_wifi_first_boot() {
+    cmp -s "$W/wifi-first-boot.txt" "$W/wifi-stock.txt" && return 0
+    echo "the first boot left a Wi-Fi config that differs from what wifi config creates:"
+    diff -u "$W/wifi-stock.txt" "$W/wifi-first-boot.txt" | head -n 20
+    return 1
+}
+# Without /etc/config/wireless the script creates the stock networks itself with "wifi config":
+# the result equals the stock config and stays off (hwsim: 6 GHz, owe).
+t_wifi_creates_stock() {
+    r 'rm -f /etc/config/wireless
+       sh /rom/etc/uci-defaults/77_wireless' >/dev/null || { echo "77_wireless failed"; return 1; }
+    if ! r 'uci export wireless' > "$W/wifi-created.txt"; then
+        echo "77_wireless left no /etc/config/wireless"
+        return 1
+    fi
+    if ! cmp -s "$W/wifi-stock.txt" "$W/wifi-created.txt"; then
+        echo "the config 77_wireless created differs from the stock config of wifi config:"
+        diff -u "$W/wifi-stock.txt" "$W/wifi-created.txt" | head -n 20
+        return 1
+    fi
+}
+# Runs 77_wireless by hand over an edited copy of the stock config and expects uci export
+# wireless to stay the same. stdin: the uci commands of the user's configuration; with $2 =
+# archive an empty /sysupgrade.tgz is there while the script runs; $3 = base file (default
+# /tmp/wifi-stock.conf).
+wifi_kept_same() { # <case> [archive] [base file]
+    local name="$1" archive="${2:-}" base="${3:-/tmp/wifi-stock.conf}"
+    {
+        printf '%s\n' 'rm -f /sysupgrade.tgz /tmp/sysupgrade.tar'
+        printf 'cp %s /etc/config/wireless\n' "$base"
+        cat
+        printf '%s\n' 'uci commit wireless'
+        if [ "$archive" = archive ]; then printf '%s\n' ': > /sysupgrade.tgz'; fi
+    } | r 'sh -s' >/dev/null || return 1
+    r 'uci export wireless' > "$W/wifi-before.txt" || return 1
+    if ! r 'sh /rom/etc/uci-defaults/77_wireless' >/dev/null; then
+        echo "77_wireless exited with an error ($name)"
+        r 'rm -f /sysupgrade.tgz /tmp/sysupgrade.tar' >/dev/null 2>&1 || true
+        return 1
+    fi
+    r 'uci export wireless' > "$W/wifi-after.txt" || return 1
+    r 'rm -f /sysupgrade.tgz /tmp/sysupgrade.tar' >/dev/null 2>&1 || true
+    if ! cmp -s "$W/wifi-before.txt" "$W/wifi-after.txt"; then
+        echo "77_wireless changed the kept Wi-Fi settings ($name):"
+        diff -u "$W/wifi-before.txt" "$W/wifi-after.txt" | head -n 20
+        return 1
+    fi
+}
+t_wifi_kept_open() {
+    wifi_kept_same open <<'EOS'
+uci set wireless.radio0.band=2g
+uci set wireless.radio0.channel=6
+uci set wireless.radio0.htmode=HT40
+uci set wireless.radio0.country=US
+uci set wireless.default_radio0.ssid=user-open
+uci set wireless.default_radio0.encryption=none
+uci set wireless.default_radio0.key=
+uci set wireless.default_radio0.disabled=0
+EOS
+}
+t_wifi_kept_owe() {
+    wifi_kept_same owe <<'EOS'
+uci set wireless.radio0.band=2g
+uci set wireless.radio0.channel=11
+uci set wireless.radio0.htmode=HT20
+uci set wireless.radio0.country=DE
+uci set wireless.default_radio0.ssid=user-owe
+uci set wireless.default_radio0.encryption=owe
+uci set wireless.default_radio0.key=
+uci set wireless.default_radio0.disabled=0
+EOS
+}
+t_wifi_kept_enterprise() {
+    wifi_kept_same enterprise <<'EOS'
+uci set wireless.radio0.band=5g
+uci set wireless.radio0.channel=44
+uci set wireless.radio0.htmode=VHT40
+uci set wireless.radio0.country=GB
+uci set wireless.default_radio0.ssid=user-enterprise
+uci set wireless.default_radio0.encryption=wpa2
+uci set wireless.default_radio0.key=
+uci set wireless.default_radio0.auth_server=192.0.2.10
+uci set wireless.default_radio0.auth_port=1812
+uci set wireless.default_radio0.auth_secret=bench-secret
+uci set wireless.default_radio0.disabled=0
+EOS
+}
+t_wifi_kept_wifinet() {
+    wifi_kept_same wifinet <<'EOS'
+uci -q delete wireless.default_radio0
+uci set wireless.wifinet0=wifi-iface
+uci set wireless.wifinet0.device=radio0
+uci set wireless.wifinet0.network=lan
+uci set wireless.wifinet0.mode=ap
+uci set wireless.wifinet0.ssid=user-wifinet
+uci set wireless.wifinet0.encryption=psk2
+uci set wireless.wifinet0.key=userpass123
+uci set wireless.wifinet0.disabled=0
+uci set wireless.radio0.band=2g
+uci set wireless.radio0.channel=3
+uci set wireless.radio0.htmode=HT20
+uci set wireless.radio0.country=FR
+uci set wireless.radio0.disabled=1
+EOS
+}
+t_wifi_kept_untouched_archive() {
+    wifi_kept_same untouched_archive archive /tmp/wifi-stock-2g5g.conf <<'EOS'
+uci set wireless.radio0.channel=6
+uci set wireless.radio0.htmode=HT40
+uci set wireless.radio0.country=US
+uci set wireless.radio1.channel=44
+uci set wireless.radio1.htmode=VHT40
+uci set wireless.radio1.country=DE
+EOS
 }
 sta_connected() { r 'for d in $(ls /sys/class/net); do iw dev "$d" link 2>/dev/null; done' | grep -q 'Connected to'; }
 sta_gone() { ! sta_connected; }
@@ -1930,11 +2117,20 @@ if r '[ -x /etc/init.d/travelmate ]'; then
 else
     skip "travelmate wizard" "the image has no travelmate"
 fi
+WIFI_DEFAULTS=no
 if r 'grep -q "^radio_en=y" /rom/etc/uci-defaults/77_wireless' 2>/dev/null; then
-    check "Wi-Fi defaults of the first boot (on, PA, encryption, channel and width)" t_wifi_defaults
+    WIFI_DEFAULTS=yes
+    wifi_stock_prepare || true
+    check "Wi-Fi first boot: the networks stay as wifi config made them (hwsim radios on 6 GHz)" t_wifi_first_boot
+    check "Wi-Fi without a config: the script runs wifi config and creates the stock networks (6 GHz, owe, off)" t_wifi_creates_stock
+    check "Wi-Fi kept: an open network keeps its name, channel, width, country and encryption" t_wifi_kept_open
+    check "Wi-Fi kept: an OWE network keeps its settings" t_wifi_kept_owe
+    check "Wi-Fi kept: a WPA-Enterprise network keeps its settings" t_wifi_kept_enterprise
+    check "Wi-Fi kept: a network under another name stays as it is on a radio that is off" t_wifi_kept_wifinet
+    check "Wi-Fi kept: an untouched OpenWrt network stays off and identical while /sysupgrade.tgz exists" t_wifi_kept_untouched_archive
     check "Wi-Fi defaults with the bands of the router (2.4 GHz WPA2, 5 GHz WPA2/WPA3)" t_wifi_defaults_router_bands
 else
-    skip "Wi-Fi defaults of the first boot" "the image does not set them"
+    skip "Wi-Fi defaults and kept settings" "the image does not set them"
 fi
 r "uci set wireless.radio0.disabled=0; uci set wireless.radio1.disabled=0
    for radio in radio0 radio1; do
@@ -2334,6 +2530,20 @@ fi
 if has xl2tpd && [ "$L2TP_OK" = 1 ]; then
     l2tp_uci_add
 fi
+if [ "$WIFI_DEFAULTS" = yes ]; then
+    # Wi-Fi kept over a flash: an own open network on radio0 and the untouched, off network of
+    # radio1 (the stock 5 GHz network as mac80211.uc wrote it), the script of the image back in
+    # /etc/uci-defaults, and the settings archive made with sysupgrade -b. The boot restores the
+    # archive, runs the script, and /etc/init.d/done deletes the archive.
+    r 'cat > /etc/config/wireless
+       uci set wireless.radio0.channel=6; uci set wireless.radio0.htmode=HT40; uci set wireless.radio0.country=US
+       uci set wireless.default_radio0.ssid=qemu-open; uci set wireless.default_radio0.encryption=none; uci -q delete wireless.default_radio0.key; uci set wireless.default_radio0.disabled=0
+       uci commit wireless
+       cp /rom/etc/uci-defaults/77_wireless /etc/uci-defaults/77_wireless
+       rm -f /sysupgrade.tgz /tmp/sysupgrade.tar
+       sysupgrade -b /sysupgrade.tgz' < "$W/wifi-stock-2g5g.conf" >/dev/null
+    r 'uci export wireless' > "$W/wifi-kept-before.txt"
+fi
 r 'reboot' >/dev/null 2>&1 || true
 ssh_down() { ! r true; }
 wait_for 120 ssh_down || true
@@ -2355,6 +2565,40 @@ if [ "$NETDEF" = yes ]; then
     check "GRO off on eth0 after the reboot" t_gro_off_eth0
     check "threaded NAPI on eth0 after the reboot" t_threaded_napi
     check "a device section with gro 1 turns GRO on ($WANDEV)" t_gro_on_by_section
+fi
+if [ "$WIFI_DEFAULTS" = yes ]; then
+    # /etc/init.d/done runs at S95, after the SSH server (S19): wait for it to delete the archive
+    archive_gone() { r '[ ! -e /sysupgrade.tgz ]' && [ -z "$(r 'ls /etc/uci-defaults')" ]; }
+    t_wifi_kept_boot() {
+        wait_for 60 archive_gone || true
+        r 'uci export wireless' > "$W/wifi-kept-after.txt" || return 1
+        if ! cmp -s "$W/wifi-kept-before.txt" "$W/wifi-kept-after.txt"; then
+            echo "the Wi-Fi settings changed over the boot with /sysupgrade.tgz:"
+            diff -u "$W/wifi-kept-before.txt" "$W/wifi-kept-after.txt" | head -n 20
+            return 1
+        fi
+        r '[ ! -e /sysupgrade.tgz ]' || { echo "/sysupgrade.tgz is still there"; return 1; }
+        [ -z "$(r 'ls /etc/uci-defaults')" ] || { echo "the first-boot scripts did not finish: $(r 'ls /etc/uci-defaults')"; return 1; }
+    }
+    t_wifi_defaults_boot() {
+        stock_2g5g_ok "$W/wifi-stock-2g5g.conf" || {
+            echo "the 2.4/5 GHz stock config is missing, empty or has no 2.4 and 5 GHz radios"
+            return 1
+        }
+        wifi_defaults_radio 0 && wifi_defaults_radio 1 && [ -z "$(r 'ls /etc/uci-defaults')" ]
+    }
+    check "Wi-Fi kept over a boot with /sysupgrade.tgz: the open and the untouched off network stay, archive and first-boot scripts gone" t_wifi_kept_boot
+    # A new installation: the stock config of 2.4 and 5 GHz as it is, without an archive;
+    # 77_wireless runs on the next boot and sets the defaults.
+    r 'cp /rom/etc/uci-defaults/77_wireless /etc/uci-defaults/77_wireless
+       rm -f /sysupgrade.tgz /tmp/sysupgrade.tar' >/dev/null
+    r 'cat > /etc/config/wireless
+       sync' < "$W/wifi-stock-2g5g.conf" >/dev/null
+    r 'reboot' >/dev/null 2>&1 || true
+    wait_for 120 ssh_down || true
+    BOOT3_SECS="$(wait_ssh)"
+    info "third boot to SSH: $BOOT3_SECS s"
+    check "Wi-Fi defaults of a new installation after a real boot: 2.4 GHz WPA2, 5 GHz WPA2/WPA3, PA, channel, width, ACS presets" t_wifi_defaults_boot
 fi
 
 echo "Failed: $FAILS, skipped: $SKIPS" | tee -a "$RESULTS"

@@ -309,7 +309,41 @@ if [ -f a5v4-kernel.config ]; then
 elif [ -f env/kernel-config ]; then
     rm -f env/kernel-config
 fi
+# Prints the options of a requested configuration that .config does not have after `make defconfig`,
+# which drops one without a word when its package was renamed or removed, or lost a dependency. An
+# option that is turned off has to be known too: under a new name it would be back at its default. A
+# package that is turned off may still be built as a module (m): it is not in the image.
+lost_options() {
+    python3 - "$1" .config <<'EOF'
+import re, sys
+def load(path):
+    options = {}
+    for line in open(path):
+        m = re.match(r"# (CONFIG_\S+) is not set$", line)
+        if m:
+            options[m.group(1)] = "n"
+        elif line.startswith("CONFIG_"):
+            key, _, value = line.rstrip("\n").partition("=")
+            options[key] = value
+    return options
+asked, got = load(sys.argv[1]), load(sys.argv[2])
+for key, value in asked.items():
+    now = got.get(key, "nothing (unknown option)")
+    if now != value and (value, now) != ("n", "m"):
+        print(f"{key}: asked for {value}, got {now}")
+EOF
+}
+# The seed with the changes above, so that the QEMU bench and the debug image are checked as well
+ASKED="$(mktemp)"
+cp .config "$ASKED"
 make defconfig
+LOST="$(lost_options "$ASKED")"
+rm -f "$ASKED"
+if [ -n "$LOST" ]; then
+    error "Options of $SEED or of this script that did not apply:"
+    echo "$LOST"
+    exit 1
+fi
 PROGRAM_FLAGS="$(sed -n 's/^CONFIG_TARGET_OPTIMIZATION="\(.*\)"$/\1/p' .config)"
 if grep -q '^CONFIG_USE_MIPS16=y' .config; then
     PROGRAM_FLAGS="$PROGRAM_FLAGS, MIPS16"

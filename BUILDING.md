@@ -40,7 +40,8 @@ The run ends with `Failed: 0, skipped: 0`.
    exit
    ```
 3. Change kernel options in `a5v4-kernel.config`.
-4. Build again: `docker/run.sh ./build.sh --ccache`. If the image does not fit the flash, the build stops.
+4. Build again: `docker/run.sh ./build.sh --ccache`. If an option did not apply or the image
+   does not fit the flash, the build stops.
    `size-report.txt` next to the firmware shows how much room is left for the settings.
 
 ## GitHub Actions

@@ -1,0 +1,105 @@
+#!/usr/bin/ucode
+// Core launcher of *Keep my packages* (luci-app-fwupdate): the packages a user added to this
+// build, installed again after an update made on the update page (*Build updates*). A
+// sysupgrade that keeps the settings drops every package installed with apk; with
+// "Keep my packages" the router installs them again as soon as it is online after the update.
+//
+//   fwupdate-packages list           print the packages added to or removed from the image
+//   fwupdate-packages save           write that list to /etc/fwupdate/packages.json
+//   fwupdate-packages request <tag>  save the list and ask for the packages after the update
+//                                    to release <tag>
+//   fwupdate-packages forget         drop such a request
+//   fwupdate-packages boot           first boot after a flash (uci-defaults): a request for the
+//                                    release now installed becomes a pending restore
+//   fwupdate-packages pending        exit 0 while a restore waits to run
+//   fwupdate-packages restore        install the saved packages; without a connection try again
+//                                    later until it gets through (run by /etc/init.d/fwupdate)
+//   fwupdate-packages retry | cancel | dismiss | close | status
+//
+// The switch is checked first. Then the active verified updater package runs its copy of the
+// command code; a crash, exception or timeout marks the package bad and the built-in code runs
+// in the same call. /etc/fwupdate is kept by sysupgrade (/lib/upgrade/keep.d/luci-app-fwupdate)
+// and is part of every settings backup. While fwupdate.settings.disabled is '1', restore, retry,
+// save and request log that build updates are off and exit 1; the other commands work as before.
+
+'use strict';
+
+import { access } from 'fs';
+import { is_off } from 'fwupdate.onoff';
+import { main as builtin_main } from 'fwupdate.cli_packages';
+
+const NAME = 'fwupdate-packages';
+const BUILTIN_CMD = '/usr/share/fwupdate/cmd/fwupdate-packages.uc';
+const SELFUPDATE = '/usr/share/ucode/fwupdate/selfupdate.uc';
+
+function q(s) {
+	return "'" + replace(s, "'", "'\\''") + "'";
+}
+
+function log(msg) {
+	if (access('/dev/log')) {
+		system([ 'logger', '-t', 'fwupdate', msg ]);
+		return;
+	}
+	system('(i=0; while [ ! -S /dev/log ] && [ $i -lt 30 ]; do sleep 1; i=$((i+1)); done; ' +
+		'logger -t fwupdate ' + q(msg) + ') </dev/null >/dev/null 2>&1 &');
+}
+
+function selfupdate() {
+	if (!access(SELFUPDATE))
+		return null;
+	try {
+		return require('fwupdate.selfupdate');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function run_process(argv) {
+	const rc = system(join(' ', map(argv, q)));
+	return (rc < 0) ? 128 - rc : rc;
+}
+
+const cmd = ARGV[0] || '';
+const su = selfupdate();
+
+if ((cmd in { restore: 1, retry: 1, save: 1, request: 1 }) && is_off()) {
+	log('build updates are off');
+	exit(1);
+}
+
+let rc = -1;
+let ran_package = false;
+
+if (su) {
+	const pkg = su.resolve(NAME);
+	if (pkg) {
+		const tag = pkg.tag;
+		const dir = pkg.dir;
+		if (pkg.cmd) {
+			const pkgcmd = dir + '/cmd/' + NAME + '.uc';
+			rc = run_process([ 'ucode', '-L', dir + '/ucode', pkgcmd, ...ARGV ]);
+			if (rc < 100) {
+				ran_package = true;
+			}
+			else {
+				log('updater ' + tag + ' failed in ' + cmd + ': exit ' + rc);
+				su.crash(tag, cmd, rc);
+			}
+		}
+		else {
+			log('updater ' + tag + ' failed in ' + cmd + ': exit 127');
+			su.crash(tag, cmd, 127);
+		}
+	}
+}
+
+if (!ran_package) {
+	if (access(BUILTIN_CMD))
+		rc = run_process([ 'ucode', BUILTIN_CMD, ...ARGV ]);
+	else
+		rc = builtin_main(ARGV);
+}
+
+exit(rc);

@@ -1,11 +1,10 @@
 #!/bin/sh
-# Runs the update check (luci-app-fwupdate) a minute after boot and then every $1 hours
-# (fwupdate.settings.interval, passed by the init script). Without a connection it tries three
-# times a minute apart, then once an hour until a check gets through. It only reads from the
-# network and writes to /tmp, so a missing connection costs nothing. Asleep, it is this shell
-# and a sleep: the image has no crontab, so crond does not run.
+# Runs the update check (luci-app-fwupdate) a minute after boot and then every
+# fwupdate.settings.interval hours. Without a connection it tries three times a minute
+# apart, then once an hour until a check gets through. It only reads from the network and
+# writes to /tmp, so a missing connection costs nothing.
 
-interval=$1
+interval=$(uci -q get fwupdate.settings.interval)
 case "$interval" in
 ''|*[!0-9]*|0) interval=24 ;;
 esac

@@ -3,13 +3,13 @@
 		"description": "Grant access to the firmware update check",
 		"read": {
 			"ubus": {
-				"luci.fwupdate": [ "status", "notice" ]
+				"luci.fwupdate": [ "status", "packages", "source" ]
 			},
 			"uci": [ "fwupdate" ]
 		},
 		"write": {
 			"ubus": {
-				"luci.fwupdate": [ "check", "download", "discard", "upgrade", "skip" ]
+				"luci.fwupdate": [ "module", "check", "download", "discard", "upgrade", "skip", "asu_off", "packages_save", "packages_retry", "packages_cancel", "packages_dismiss", "call" ]
 			},
 			"uci": [ "fwupdate" ]
 		}
